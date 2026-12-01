@@ -1,11 +1,11 @@
 """Run the examples in AGENTS.mdx and the v2 docs against the released SDKs and the OpenAPI spec.
 
-Python blocks, here and on every other v2 page, run through the real
-`hydradb-sdk` client. Only the HTTP layer is
-replaced: every request the SDK sends is checked against
+Python SDK blocks run through the real `hydradb-sdk` client. The raw-HTTP BYOG
+guide runs its documented client with mocked HTTP and Neo4j source fixtures.
+Every request is checked against
 api-reference/v2/openapi.json (the path and method exist, and every query
 parameter, JSON key, and form field is declared), and every canned response is
-checked against the operation's response schema before the SDK parses it. An
+checked against the operation's response schema before the example consumes it. An
 example that sends an unknown field, or reads one the public API does not
 return, fails here.
 
@@ -200,6 +200,22 @@ class FakeHydraDB:
                             "chunk_content": "text", "source_title": "title",
                             "relevancy_score": 0.9}],
             })
+        if key == ("POST", "/byog/query"):
+            cypher = body["query"]
+            if " AS path" in cypher:
+                rows = [{"path": {"nodes": [{"name": "Alice"}, {"name": "Bob"}], "edges": []}}]
+            elif re.search(r"\bRETURN p(?:\s|$)", cypher):
+                rows = [{"p": {"id": 1, "labels": ["Person"], "name": "Alice", "role": "owner"}}]
+            elif " AS a" in cypher:
+                rows = [{"a": "Alice", "b": "Bob", "since": 2020}]
+            elif " AS people" in cypher:
+                rows = [{"people": 2}]
+            elif " AS name" in cypher:
+                rows = [{"name": "Alice", "role": "owner"}]
+            else:
+                self.test.assertRegex(cypher.lstrip(), r"^(CREATE|UNWIND)\b")
+                rows = []
+            return 200, envelope(rows)
         if key == ("POST", "/feedback"):
             return 200, envelope({"feedback_id": "fb_1"})
         if key == ("POST", "/connectors"):
@@ -305,6 +321,29 @@ def fake_openai():
     return module
 
 
+def fake_requests(fake):
+    module = types.ModuleType("requests")
+
+    def post(url, *, headers, json):
+        response = fake.handle(httpx.Request("POST", url, headers=headers, json=json))
+        return NS(ok=response.is_success, status_code=response.status_code, json=response.json)
+
+    module.post = post
+    return module
+
+
+def fake_neo4j():
+    module = types.ModuleType("neo4j")
+    session = mock.MagicMock()
+    session.__enter__.return_value = session
+    session.run.side_effect = [
+        [{"p": {"ext_id": "u1", "name": "Alice"}}, {"p": {"ext_id": "u2", "name": "Bob"}}],
+        NS(data=lambda: [{"src": "u1", "dst": "u2", "props": {"since": 2020}}]),
+    ]
+    module.GraphDatabase = NS(driver=lambda *args, **kwargs: NS(session=lambda: session))
+    return module
+
+
 from test_docs_consistency import hidden_pages  # noqa: E402
 
 HIDDEN_PAGES = hidden_pages()
@@ -317,22 +356,18 @@ V2_PAGES = [GUIDE] + sorted(
 
 
 class PythonExamples(unittest.TestCase):
-    """Run every Python example in the v2 docs through the real SDK."""
+    """Run Python examples through the real SDK or their documented raw client."""
 
     # Placeholders an example may use without defining them.
     AMBIENT = {
         "expected_answer": "30 days", "connector_id": "conn_1", "secret": "whsec_test",
         "raw_body": b"{}", "signature": "sha256=00", "eval_set": [],
     }
-    # Pages whose examples need a third-party package or a helper defined in
-    # prose. The plugin pages are skipped too: they call agent frameworks.
-    SKIP = {
-        "essentials/v2/bring-your-own-graph.mdx": "raw HTTP client built on requests and neo4j",
-    }
     OPTIONAL_MODULES = {"fastapi", "flask", "requests", "neo4j"}
 
     def run_page(self, page, fake, make_client):
         namespace = {"__name__": "__main__", **self.AMBIENT}
+        raw_modules = {"requests": fake_requests(fake), "neo4j": fake_neo4j()} if page == ROOT / "api-reference/v2/byog.mdx" else {}
         ran = 0
         bound = binding(page)
         request_example = section(page, "RequestExample") if bound else ""
@@ -348,7 +383,7 @@ class PythonExamples(unittest.TestCase):
             fake.examples = {}
             if in_request_example and documented:
                 fake.examples = {route: documented for route in (bound, SAME_ROUTE.get(bound)) if route}
-            with self.subTest(example=f"{page.relative_to(ROOT)}:{line}"):
+            with self.subTest(example=f"{page.relative_to(ROOT)}:{line}"), mock.patch.dict(sys.modules, raw_modules):
                 try:
                     exec(compile(textwrap.dedent(source), f"{page.name}:{line}", "exec"), namespace)
                 except ModuleNotFoundError as error:
@@ -408,7 +443,7 @@ class PythonExamples(unittest.TestCase):
             try:
                 for page in V2_PAGES:
                     relative = str(page.relative_to(ROOT))
-                    if relative not in self.SKIP and not relative.startswith("plugins/"):
+                    if not relative.startswith("plugins/"):
                         ran += self.run_page(page, fake, sync_client)
             finally:
                 os.chdir(previous)
