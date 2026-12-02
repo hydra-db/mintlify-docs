@@ -53,6 +53,21 @@ INTERNAL_REQUEST = {"attributes", "graph_vector_prune", "graph_vector_prune_spac
 LEGACY = {"tenant_id", "sub_tenant_id", "sub_tenant_ids"}
 INDEXING_STATUSES = {"queued", "processing", "graph_creation", "completed", "errored"}
 
+# app_knowledge is x-internal in the spec but is the only atomic ACL-at-ingest path on prod;
+# kept until the app_knowledge product decision (D9). Remove this exemption then.
+# It covers only the blocks on this page that carry the marker comment.
+APP_KNOWLEDGE_ACL_PAGE = ROOT / "essentials/v2/context.mdx"
+APP_KNOWLEDGE_ACL_MARKER = "app_knowledge with acl: atomic ACL at ingest"
+
+
+def app_knowledge_acl_example(page, source):
+    return page == APP_KNOWLEDGE_ACL_PAGE and APP_KNOWLEDGE_ACL_MARKER in source
+
+
+def with_app_knowledge(schema):
+    """The multipart schema plus the x-internal app_knowledge form field (see above)."""
+    return {**schema, "properties": {**schema.get("properties", {}), "app_knowledge": {"type": "string"}}}
+
 
 def blocks(language, page=GUIDE):
     """Return [(first line number, source)] for a page's fenced blocks in one language."""
@@ -179,6 +194,7 @@ class FakeHydraDB:
         self.calls = []
         self.failures = []  # Kept here too: an example may swallow the exception.
         self.examples = {}  # (method, path template) -> (status, body) documented on the page under test.
+        self.app_knowledge_acl = False  # True only while an exempt example runs.
 
     def respond(self, template, method, query, body):
         ids = query.get("ids") or query.get("id") or ["source_1"]
@@ -277,6 +293,8 @@ class FakeHydraDB:
                 match = re.search(rb'; name="' + name + rb'"\r\n\r\n(.*?)\r\n--', request.content, re.S)
                 body[field] = match.group(1).decode() if match else "<file>"
         schema = request_schema(op, content_type)
+        if self.app_knowledge_acl and template == "/context/ingest":
+            schema = with_app_knowledge(schema)
         test.assertEqual([], unknown_keys(body, schema), f"{where}: undeclared request field")
         test.assertFalse(set(body) & (LEGACY | INTERNAL_REQUEST), f"{where}: deprecated or internal field")
         for required in schema.get("required", []):
@@ -349,6 +367,7 @@ class PythonExamples(unittest.TestCase):
             fake.examples = {}
             if in_request_example and documented:
                 fake.examples = {route: documented for route in (bound, SAME_ROUTE.get(bound)) if route}
+            fake.app_knowledge_acl = app_knowledge_acl_example(page, source)
             with self.subTest(example=f"{page.relative_to(ROOT)}:{line}"):
                 try:
                     exec(compile(textwrap.dedent(source), f"{page.name}:{line}", "exec"), namespace)
@@ -363,6 +382,7 @@ class PythonExamples(unittest.TestCase):
                     self.bound_examples += 1
                     self.served_examples += bool(documented)
         fake.examples = {}
+        fake.app_knowledge_acl = False
         # Feedback calls sit inside try/except, so count the ones that arrived.
         with self.subTest(page=str(page.relative_to(ROOT)), check="feedback calls reached the API"):
             self.assertGreaterEqual(fake.calls.count("POST /feedback") - before, expected)
@@ -577,13 +597,15 @@ class JsonAndCurlExamples(unittest.TestCase):
             sends_body = re.search(r"\s(?:-d|--data|--data-raw|-F|--form)\b", command) and " -G" not in command
             yield (explicit.group(1) if explicit else "POST" if sends_body else "GET"), url.group(1), command
 
-    def check_curl(self, method, path, command):
-        _, op = operation(method, path)
+    def check_curl(self, method, path, command, app_knowledge_acl=False):
+        template, op = operation(method, path)
         if "AUTH[@]" not in command:  # The quickstart keeps both headers in a shell array.
             self.assertIn("API-Version: 2", command)
             self.assertIn("Authorization: Bearer", command)
         form_fields = re.findall(r"(?:-F|--form) ['\"]?(\w+)=", command)
         schema = request_schema(op, "multipart/form-data" if form_fields else "application/json")
+        if app_knowledge_acl and template == "/context/ingest":
+            schema = with_app_knowledge(schema)
         properties = schema.get("properties", {})
         for field in form_fields:
             self.assertIn(field, properties, "form field is not in the spec")
@@ -613,7 +635,7 @@ class JsonAndCurlExamples(unittest.TestCase):
                 for method, path, command in self.curl_calls(source):
                     calls += 1
                     with self.subTest(example=f"{page.relative_to(ROOT)}:{line}", call=f"{method} {path}"):
-                        self.check_curl(method, path, command)
+                        self.check_curl(method, path, command, app_knowledge_acl_example(page, source))
                         if bound and source.strip() in request_example:
                             self.assertEqual(bound, (method, operation(method, path)[0]),
                                              "the request example does not call the endpoint this page documents")
