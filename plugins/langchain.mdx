@@ -15,20 +15,46 @@ Install the [PyPI package](https://pypi.org/project/langchain-hydradb/). It requ
 pip install "langchain-hydradb>=0.2.0"
 ```
 
-Then create a client, store a note, and use HydraDB as a retriever:
+Set your API key in the `HYDRADB_API_KEY` environment variable. Then create a client and store a note:
 
 ```python
+import os
+
 from langchain_hydradb import HydraDBClient, HydraDBRetriever
 
-client = HydraDBClient(api_key="sk_live_...", database="your-database")
+client = HydraDBClient(api_key=os.environ["HYDRADB_API_KEY"], database="your-database")
 
-# Store a note as knowledge. It is searchable after HydraDB indexes it.
-client.add_text("We deploy on Fridays only.", title="deploy-policy")
+# Store a note as knowledge. Ingestion is asynchronous.
+ack = client.add_text("We deploy on Fridays only.", title="deploy-policy")
+source_id = ack["results"][0]["id"]
+```
 
-# Use HydraDB as a retriever in any chain
+Before you query a new note, wait until its [ingestion status](/api-reference/v2/endpoint/source-status) is `completed`. This takes from a few seconds to a few minutes. The plugin has no status method, so this loop calls the endpoint directly:
+
+```python
+import time
+
+import requests
+
+while True:
+    resp = requests.get(
+        "https://api.hydradb.com/context/status",
+        headers={"Authorization": f"Bearer {client.api_key}", "API-Version": "2"},
+        params={"database": client.database, "ids": source_id},
+        timeout=15,
+    )
+    status = resp.json()["data"]["statuses"][0]["indexing_status"]
+    if status in ("completed", "errored"):
+        break
+    time.sleep(5)
+```
+
+Then use HydraDB as a retriever in any chain:
+
+```python
 retriever = HydraDBRetriever(client=client, kind="knowledge", max_results=6)
 docs = retriever.invoke("when do we deploy?")
-print(docs[0].page_content)  # "We deploy on Fridays only."
+print(docs[0].page_content if docs else "No results yet.")  # "We deploy on Fridays only."
 ```
 
 `database` was called `tenant_id` before 0.2.0, and `collection` was called `sub_tenant_id`. The old names still work.
@@ -81,7 +107,7 @@ history.add_messages([HumanMessage(user_input), reply])
 
 | Client method | What it does |
 | ------------- | ------------ |
-| `query(query, kind="knowledge", ...)` | Recall. `kind` is `"knowledge"`, `"memory"`, or `"all"`. Takes optional `metadata_filters`. |
+| `query(query, kind="knowledge", ...)` | Recall. `kind` is `"knowledge"`, `"memory"`, or `"all"` (`"both"` also works). Takes optional `metadata_filters`. |
 | `add_text(text, title=None, ...)` | Stores text as a knowledge document. |
 | `add_memory(text=None, *, user_assistant_pairs=None, infer=True, ...)` | Stores one memory. |
 | `add_conversation(user, assistant, infer=True)` | Stores one user/assistant turn as a memory. |
@@ -91,7 +117,7 @@ history.add_messages([HumanMessage(user_input), reply])
   - The retriever `kind` is `"knowledge"` (default), `"memory"`, or `"both"`. `"both"` sends one query over both stores, and each document's `metadata["source"]` says which store it came from.
   - Recall returns the stored text only. When HydraDB adds graph context, the text ends with `Extra context: ...`.
   - Ingestion is asynchronous. Query a source only after it finishes indexing.
-  - Every request failure raises `HydraDBError`. The client does not retry.
+  - Every request failure raises `HydraDBError`, also when an ingest rejects one or more items. The client does not retry.
 </Note>
 
 ## Feedback and contributions
