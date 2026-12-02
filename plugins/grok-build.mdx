@@ -4,25 +4,70 @@ description: "Give Grok Build long-term memory with the HydraDB plugin."
 ---
 
 The HydraDB plugin gives [Grok Build](https://docs.x.ai/build/overview), xAI's
-coding agent, long-term memory. Grok Build supports the same hooks as Claude
-Code, so the plugin retrieves context before each prompt.
+coding agent, long-term memory. It saves each completed turn and syncs your
+workspace docs into HydraDB. For recall, use the `/query` command or the HydraDB
+MCP server. Recall is not automatic in Grok Build.
+
+<Info>
+  This page describes the plugin release that contains
+  [hydradb-grok-plugin PR 8](https://github.com/hydra-db/hydradb-grok-plugin/pull/8).
+  `grok plugin install` installs the latest commit of the default branch.
+</Info>
 
 ## Quickstart
 
 <Steps>
   <Step title="Set credentials">
+    Set these variables in the shell where you start `grok`. The plugin hooks read them.
+
     ```bash
     export HYDRADB_API_KEY="your-api-key"
     export HYDRADB_DATABASE="your-database"
     ```
   </Step>
   <Step title="Install in Grok Build">
-    The [`xai-org/plugin-marketplace`](https://github.com/xai-org/plugin-marketplace)
-    listing is in review. Once merged, `/marketplace` browses and installs it from
-    the catalog. To run it from the local checkout today, follow the
-    [plugin README](https://github.com/hydra-db/hydradb-grok-plugin).
+    Install the plugin from GitHub with the Grok Build CLI:
+
+    ```bash
+    grok plugin install hydra-db/hydradb-grok-plugin --trust
+    ```
+
+    `--trust` lets the plugin hooks and skills run. Without it, Grok shows a warning
+    and does not install the plugin. Start a new `grok` session to load the plugin.
+    To see the plugin, run `grok plugin list`.
+
+    The plugin is not in the official xAI marketplace yet, so `/marketplace` does
+    not show it. Use the command above.
+  </Step>
+  <Step title="Turn off the recall hook (recommended)">
+    Grok Build discards the recall hook output (see [How it works](#how-it-works)),
+    but the hook still queries HydraDB on each prompt (about 2 seconds). To skip it:
+
+    ```bash
+    export HYDRADB_AUTO_RECALL=false
+    ```
+
+    `/query` still works.
   </Step>
 </Steps>
+
+Other install sources:
+
+- One fixed commit: `grok plugin install hydra-db/hydradb-grok-plugin@<commit-sha> --trust`.
+  `grok plugin update` does not change it.
+- A local checkout: `grok plugin install /path/to/hydradb-grok-plugin --trust`.
+
+To update, run `grok plugin update hydradb`. To remove, run `grok plugin uninstall hydradb`.
+
+## Recall in Grok Build
+
+Grok Build does not add the `additionalContext` of a `UserPromptSubmit` hook to the
+model context. Thus the plugin cannot recall on its own. To get recall:
+
+- Type `/query <your question>` in Grok Build. The plugin queries HydraDB and the
+  agent uses the results.
+- Or add the HydraDB MCP server (see [MCP alternative](#mcp-alternative)). Then the
+  agent can call `hydradb_query` when it needs context.
 
 ## Configuration
 
@@ -30,17 +75,48 @@ This plugin runs on the same engine as the [Claude Code plugin](/plugins/claude-
 
 ## How it works
 
-| Grok Build hook | Engine action |
-| --------------- | ------------- |
-| `SessionStart` | Print status and start an async workspace sync |
-| `UserPromptSubmit` | Query memories and knowledge, and inject the results as `additionalContext` |
-| `PostToolUse` (file writes) | Incremental workspace sync |
-| `Stop` | Capture the completed turn |
+Tested with Grok Build 1.0.98:
+
+| Grok Build hook | Engine action | Works in Grok Build |
+| --------------- | ------------- | ------------------- |
+| `SessionStart` | Print status and sync the workspace | Sync: yes. Grok does not show the status text. |
+| `UserPromptSubmit` | Query memories and knowledge, and return the results as `additionalContext` | No. Grok discards this output. |
+| `PostToolUse` (file writes) | Incremental workspace sync | Yes |
+| `Stop` | Capture the completed turn | Yes |
+
+Grok Build ignores the `async` field of a hook, so the workspace sync hooks run until
+they finish (time limit 120 seconds).
+
+## Data and network
+
+The plugin calls only the HydraDB API (`https://api.hydradb.com`, or the URL in
+`HYDRADB_BASE_URL`) with your `HYDRADB_API_KEY`. It sends:
+
+- Each prompt, as the recall query (not when `HYDRADB_AUTO_RECALL=false`).
+- Each completed turn (your prompt and the visible agent reply), as a session memory.
+- The Markdown files of the workspace (`CLAUDE.md`, `**/*.md`, `**/*.mdx`; not `.git`,
+  `node_modules` or build folders), at most 25 files for each sync. To stop this, set
+  `HYDRADB_AUTO_INGEST=false`.
+
+Before it sends a prompt or a turn, the plugin replaces text that looks like a
+credential with `[REDACTED:...]`.
 
 ## MCP alternative
 
-To connect over MCP instead, run `grok mcp add hydradb --url https://mcp.hydradb.com`.
-The plugin already retrieves context automatically, so MCP is optional.
+To give the agent HydraDB tools, add the HydraDB MCP server:
+
+```bash
+grok mcp add --transport http hydradb https://mcp.hydradb.com/mcp \
+  --header 'Authorization: Bearer ${HYDRADB_API_KEY}' \
+  --header 'X-HydraDB-Database: ${HYDRADB_DATABASE}'
+```
+
+Keep the single quotes. Then Grok stores `${HYDRADB_API_KEY}` and `${HYDRADB_DATABASE}`
+as written, and replaces them with the environment values when it loads the config.
+The MCP server needs the `/mcp` path and the `X-HydraDB-Database` header.
+
+You can use the MCP server with the plugin or without it. In Grok Build, MCP and
+`/query` are the ways to recall.
 
 ## Feedback and contributions
 
