@@ -4,44 +4,94 @@ description: "Give LangChain chains and agents long-term memory with the HydraDB
 ---
 
 The HydraDB plugin gives [LangChain](https://langchain.com) chains and
-agents memory and retrieval across sessions.
+agents memory and retrieval across sessions. This page describes
+`langchain-hydradb` 0.2.0 and later.
 
 ## Quickstart
 
-Install the [PyPI package](https://pypi.org/project/langchain-hydradb/). It requires `langchain-core >= 0.3`.
+Install the [PyPI package](https://pypi.org/project/langchain-hydradb/). It requires Python 3.9 or later and `langchain-core >= 0.3`.
 
 ```bash
-pip install langchain-hydradb
+pip install "langchain-hydradb>=0.2.0"
 ```
 
-Then create a client, use it as a retriever, and ingest text:
+Then create a client, store a note, and use HydraDB as a retriever:
 
 ```python
 from langchain_hydradb import HydraDBClient, HydraDBRetriever
 
-client = HydraDBClient(api_key="sk_live_...", tenant_id="your-database")
+client = HydraDBClient(api_key="sk_live_...", database="your-database")
+
+# Store a note as knowledge. It is searchable after HydraDB indexes it.
+client.add_text("We deploy on Fridays only.", title="deploy-policy")
 
 # Use HydraDB as a retriever in any chain
-retriever = HydraDBRetriever(client=client, kind="both", max_results=6)
-docs = retriever.invoke("what did we decide about auth?")
-
-# Write durable memory
-client.add_text("We deploy on Fridays only.", infer=True)
+retriever = HydraDBRetriever(client=client, kind="knowledge", max_results=6)
+docs = retriever.invoke("when do we deploy?")
+print(docs[0].page_content)  # "We deploy on Fridays only."
 ```
+
+`database` was called `tenant_id` before 0.2.0, and `collection` was called `sub_tenant_id`. The old names still work.
+
+## Chat history
+
+`HydraDBChatMessageHistory` stores each message as one HydraDB [memory](/essentials/v2/context#2-save-memories), tagged with its `session_id`. A history reads only the messages of its own session.
+
+```python
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_hydradb import HydraDBChatMessageHistory
+
+history = HydraDBChatMessageHistory(client, session_id="user-42:chat-7")
+history.add_messages([HumanMessage("My favourite colour is teal"), AIMessage("Noted.")])
+
+history.messages  # this session's recent messages, oldest first
+history.clear()   # deletes the stored messages of this session
+```
+
+- Each message is stored with `additional_metadata` keys `session_id`, `role`, and `seq`.
+- `messages` filters `/query` on `metadata_filters.additional_metadata.session_id`. The client also drops any row whose `session_id` is not its own.
+- `messages` returns up to `max_results` (default 20) messages of the session, oldest first. HydraDB ranks recent messages first. It is not a full transcript.
+- Only text content is stored.
+- `infer=False` (the default) stores each message as written. With `infer=True`, HydraDB stores the facts it extracts.
+- `clear()` deletes the messages that HydraDB has indexed. A message written a few seconds earlier can still be queued and is then not deleted.
+
+<Warning>
+  `session_id` is a scope, not a security boundary. Anyone with the API key can read any session. A `HydraDBRetriever` with `kind="memory"` or `"both"` on the same database and collection returns chat messages of every session. If end users must never share a query, give each user their own `collection` or database.
+</Warning>
+
+### With LangChain 1.x
+
+LangChain 1.x deprecates `RunnableWithMessageHistory`. Call the history directly around your model or agent:
+
+```python
+history = HydraDBChatMessageHistory(client, session_id=session_id)
+reply = model.invoke([*history.messages, HumanMessage(user_input)])
+history.add_messages([HumanMessage(user_input), reply])
+```
+
+`RunnableWithMessageHistory` still works with this class, but LangChain 1.x prints a `LangChainDeprecationWarning`.
 
 ## Classes
 
 | Class | Role |
 | ----- | ---- |
-| `HydraDBClient` | Thin HTTP client, public API only (`POST /query`, `POST /context/ingest`, `DELETE /context`) |
-| `HydraDBRetriever` | `BaseRetriever` over memory, knowledge, or both |
-| `HydraDBChatMessageHistory` | `BaseChatMessageHistory` that saves and retrieves turns |
+| `HydraDBClient` | Thin HTTP client for the v2 API: `POST /query`, `POST /context/ingest`, `POST /context/list`, `DELETE /context` |
+| `HydraDBRetriever` | `BaseRetriever` over knowledge, memory, or both |
+| `HydraDBChatMessageHistory` | `BaseChatMessageHistory` scoped to `session_id`, stored as memories |
+
+| Client method | What it does |
+| ------------- | ------------ |
+| `query(query, kind="knowledge", ...)` | Recall. `kind` is `"knowledge"`, `"memory"`, or `"all"`. Takes optional `metadata_filters`. |
+| `add_text(text, title=None, ...)` | Stores text as a knowledge document. |
+| `add_memory(text=None, *, user_assistant_pairs=None, infer=True, ...)` | Stores one memory. |
+| `add_conversation(user, assistant, infer=True)` | Stores one user/assistant turn as a memory. |
+| `list_ids(kind, filters)` and `delete(ids, kind)` | Find and delete stored context by id. |
 
 <Note>
-  Writes use the public knowledge path, so `add_text` and `add_conversation`
-  store as knowledge. The query `kind` may be `"memory"`, `"knowledge"`, or
-  `"both"`. Ingestion is asynchronous, so query a source only after it finishes
-  indexing.
+  - The retriever `kind` is `"knowledge"` (default), `"memory"`, or `"both"`. `"both"` sends one query over both stores, and each document's `metadata["source"]` says which store it came from.
+  - Recall returns the stored text only. When HydraDB adds graph context, the text ends with `Extra context: ...`.
+  - Ingestion is asynchronous. Query a source only after it finishes indexing.
+  - Every request failure raises `HydraDBError`. The client does not retry.
 </Note>
 
 ## Feedback and contributions
