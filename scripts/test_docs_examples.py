@@ -109,15 +109,33 @@ def operation(method, path):
     raise AssertionError(f"{method} {path} is not in the OpenAPI spec")
 
 
-def request_schema(op):
+def request_schema(op, content_type=""):
+    """The request schema for the media type sent, else the first one the spec declares."""
     content = op.get("requestBody", {}).get("content", {})
+    for media_type, media in content.items():
+        if content_type.startswith(media_type):
+            return resolve(media["schema"])
     for media in content.values():
         return resolve(media["schema"])
     return {"properties": {}}
 
 
+def request_fields(op):
+    """Every top-level request field, across all media types (JSON and multipart)."""
+    content = op.get("requestBody", {}).get("content", {})
+    return {name for media in content.values() for name in resolve(media["schema"]).get("properties", {})}
+
+
 # Two routes for one operation: the SDKs call the first, the page documents the second.
 SAME_ROUTE = {("GET", "/context/{id}/subgraph"): ("GET", "/context/subgraph")}
+
+# Operations the SDKs do not expose. An endpoint page needs Python and TypeScript SDK
+# examples, so these have no page: the spec documents them, and the BYOG guide
+# (essentials/v2/bring-your-own-graph.mdx) shows them with cURL.
+SPEC_ONLY = {
+    ("POST", "/byog"), ("POST", "/byog/databases"), ("DELETE", "/byog/databases"),
+    ("GET", "/byog/collections"), ("DELETE", "/byog/collections"), ("POST", "/byog/query"),
+}
 
 
 def binding(page):
@@ -258,7 +276,7 @@ class FakeHydraDB:
                 field = name.decode()
                 match = re.search(rb'; name="' + name + rb'"\r\n\r\n(.*?)\r\n--', request.content, re.S)
                 body[field] = match.group(1).decode() if match else "<file>"
-        schema = request_schema(op)
+        schema = request_schema(op, content_type)
         test.assertEqual([], unknown_keys(body, schema), f"{where}: undeclared request field")
         test.assertFalse(set(body) & (LEGACY | INTERNAL_REQUEST), f"{where}: deprecated or internal field")
         for required in schema.get("required", []):
@@ -479,7 +497,7 @@ class EndpointPages(unittest.TestCase):
     PAGES = [page for page in V2_PAGES if binding(page)]
 
     def test_every_operation_has_a_page(self):
-        documented = {binding(page) for page in self.PAGES} | set(SAME_ROUTE.values())
+        documented = {binding(page) for page in self.PAGES} | set(SAME_ROUTE.values()) | SPEC_ONLY
         published = {(method.upper(), path) for path, item in SPEC["paths"].items()
                      for method in item if method in {"get", "post", "put", "patch", "delete"}}
         self.assertEqual(published, documented)
@@ -504,8 +522,7 @@ class EndpointPages(unittest.TestCase):
         for page in self.PAGES:
             method, template = binding(page)
             op = SPEC["paths"][template][method.lower()]
-            schema = request_schema(op)
-            known = set(schema.get("properties", {})) | {p["name"] for p in op.get("parameters", [])}
+            known = request_fields(op) | {p["name"] for p in op.get("parameters", [])}
             text = page.read_text()
             request_part = text.split("<ResponseExample>")[0] + text.split("</ResponseExample>")[-1]
             for name in re.findall(r'^\| <Field name="([^"]+)"', request_part, re.M):
@@ -565,9 +582,10 @@ class JsonAndCurlExamples(unittest.TestCase):
         if "AUTH[@]" not in command:  # The quickstart keeps both headers in a shell array.
             self.assertIn("API-Version: 2", command)
             self.assertIn("Authorization: Bearer", command)
-        schema = request_schema(op)
+        form_fields = re.findall(r"(?:-F|--form) ['\"]?(\w+)=", command)
+        schema = request_schema(op, "multipart/form-data" if form_fields else "application/json")
         properties = schema.get("properties", {})
-        for field in re.findall(r"(?:-F|--form) ['\"]?(\w+)=", command):
+        for field in form_fields:
             self.assertIn(field, properties, "form field is not in the spec")
         declared = {p["name"] for p in op.get("parameters", [])}
         inline = re.search(re.escape(path) + r"\?([^\s'\"]+)", command)
