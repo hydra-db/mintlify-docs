@@ -149,7 +149,7 @@ class Stubs:
         for resource in resources:
             sdk.HandlerResourceMapping(**resource)
             self.test.assertLessEqual(set(resource), {"resource_id", "resource_type", "name"})
-        return sdk.HandlerConfigureResponse()
+        return sdk.HandlerConfigureResponse(connector_id=id)
 
     def ingest(self, type, database, collection, documents=None, document_metadata=None,
                app_knowledge=None, memories=None):
