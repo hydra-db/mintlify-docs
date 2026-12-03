@@ -199,6 +199,8 @@ class FakeHydraDB:
             return 200, {"resources": [{"id": "C1", "resource_type": "channel", "name": "general"}]}
         if key == ("POST", "/connectors/{id}/configure"):
             return 200, {}
+        if key == ("PATCH", "/connectors/{id}/resources/{resource_id}"):
+            return 200, {"connector_id": "conn_1", "resource_id": "C1"}
         if key == ("GET", "/connectors/{id}/status"):
             return 200, {"connector_id": "conn_1", "status": "active"}
         if key == ("GET", "/context/inspect"):
