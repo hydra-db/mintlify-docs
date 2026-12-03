@@ -153,6 +153,18 @@ def envelope(data):
             "meta": {"request_id": "req_test", "latency_ms": 1.0}}
 
 
+# Item fields of the unified `context` ingest shape (memories.IngestItem in hydradb-application).
+UNIFIED_ITEM_KEYS = {"context_id", "title", "text", "conversation", "enrich", "upsert", "instructions",
+                     "happened_at", "attributes", "custom_attributes", "forceful_relations", "acl",
+                     "user_name"}
+
+
+def unified_items(body):
+    """The `context` items, sent as a JSON body list or as a JSON string in a form field."""
+    items = body.get("context") or []
+    return json.loads(items) if isinstance(items, str) else items
+
+
 class FakeHydraDB:
     """An HTTP layer that validates requests and answers with spec-checked bodies."""
 
@@ -173,10 +185,11 @@ class FakeHydraDB:
             return 200, envelope({"database": query["database"][0],
                                   "infra": {"ready_for_ingestion": True}})
         if key == ("POST", "/context/ingest"):
-            items = json.loads(body.get("memories") or body.get("app_knowledge")
-                               or body.get("document_metadata") or "[{}]")
+            items = unified_items(body) or json.loads(
+                body.get("memories") or body.get("app_knowledge")
+                or body.get("document_metadata") or "[{}]")
             return 202, envelope({"success": True, "results": [
-                {"id": item.get("id", f"source_{n}"), "status": "queued"}
+                {"id": item.get("context_id") or item.get("id", f"source_{n}"), "status": "queued"}
                 for n, item in enumerate(items)
             ], "success_count": len(items), "failed_count": 0})
         if key == ("GET", "/context/status"):
@@ -215,6 +228,16 @@ class FakeHydraDB:
     def check_ingest_items(self, body, where):
         """Check the JSON-string form fields, which the spec types only as strings."""
         test = self.test
+        if "context" in body:
+            # Unified shape: no corpus to select, and each item is a text or a conversation.
+            test.assertIn(body.get("type"), {None, "unified"}, where)
+            for item in unified_items(body):
+                test.assertLessEqual(set(item), UNIFIED_ITEM_KEYS, where)
+                test.assertEqual(1, ("text" in item) + ("conversation" in item), where)
+                for turn in item.get("conversation", []):
+                    test.assertEqual({"role", "content"}, set(turn), where)
+                    test.assertIn(turn["role"], {"user", "assistant", "system"}, where)
+            return
         test.assertIn(body.get("type"), {"knowledge", "memory"}, where)
         for item in json.loads(body.get("memories") or "[]"):
             test.assertEqual("memory", body["type"], where)

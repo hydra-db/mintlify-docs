@@ -1,0 +1,266 @@
+---
+title: "Unified Databases"
+description: "Create a database that keeps text and conversations in one corpus, ingest with context[], then poll and query it."
+---
+
+A database has one of two layouts. You choose the layout when you create the database, and you cannot change it later.
+
+- **Split** (the default): knowledge and memories are two corpora. You upload files with `documents`, send memories with `memories`, and select the corpus with `type`.
+- **Unified**: one corpus. You send a list of `context` items. Each item is a text or a conversation. You do not send `type`.
+
+This page shows how to use a unified database from start to end.
+
+## 1. Compare the layouts
+
+| | Split | Unified |
+|---|---|---|
+| Create with | `POST /databases` without `type`, or `type: "split"` | `POST /databases` with `type: "unified"` |
+| Corpora | Two: knowledge and memory | One |
+| Ingest field | `documents` (files), `memories` (JSON array), selected by `type` | `context` (JSON array of text or conversation items) |
+| Ingest body | Multipart form | JSON body, or the same array in a multipart `context` field |
+| `type` on ingest and query | Selects the corpus | Not used. Ingest refuses `knowledge` and `memory`. Query ignores them and returns a warning |
+| File uploads | Yes | No. A unified database refuses `documents` |
+
+## 2. Create a unified database
+
+Send `type: "unified"`. Creation is asynchronous, so wait until `ready_for_ingestion` is `true` before you ingest.
+
+<Accordion title="Create a unified database: Python or cURL">
+
+Set up your [SDK client](/api-reference/v2/sdks#client-setup) before running the Python example. The Python examples on this page need `hydradb-sdk` 2.1.8 or later: earlier versions do not have `type` on `databases.create` or `context` on `context.ingest`.
+
+<CodeGroup>
+
+```python Python SDK
+import time
+
+database = "acme_unified"
+
+client.databases.create(database=database, type="unified")
+while not client.databases.status(database=database).data.infra.ready_for_ingestion:
+    time.sleep(2)
+```
+
+```bash cURL
+curl -X POST "https://api.hydradb.com/databases" \
+  -H "Authorization: Bearer $HYDRADB_API_KEY" \
+  -H "API-Version: 2" \
+  -H "Content-Type: application/json" \
+  -d '{"database": "acme_unified", "type": "unified"}'
+
+# Repeat until data.infra.ready_for_ingestion is true.
+curl "https://api.hydradb.com/databases/status?database=acme_unified" \
+  -H "Authorization: Bearer $HYDRADB_API_KEY" \
+  -H "API-Version: 2"
+```
+
+</CodeGroup>
+
+</Accordion>
+
+## 3. Find the layout of a database
+
+[`GET /databases/status`](/api-reference/v2/endpoint/database-status) returns `"type": "unified"` for a unified database. For a split database, the response has no `type` field.
+
+```json
+{
+  "success": true,
+  "data": {
+    "database": "acme_unified",
+    "type": "unified",
+    "infra": { "ready_for_ingestion": true }
+  }
+}
+```
+
+[`GET /databases`](/api-reference/v2/endpoint/list-databases) uses the same rule in its `details` list: each unified database has `"type": "unified"`, and each split database has no `type`.
+
+## 4. Ingest context
+
+Send `POST /context/ingest` with a JSON body. Each item in `context` has `text` or `conversation`, not both. Give each item a `context_id`, so that you can poll it, replace it, and find it in results.
+
+<Accordion title="Ingest a text and a conversation: Python or cURL">
+
+<CodeGroup>
+
+```python Python SDK
+import json
+
+result = client.context.ingest(
+    database=database,
+    collection="support",
+    context=json.dumps([
+        {
+            "context_id": "refund-policy",
+            "title": "Refund policy",
+            "text": "Customers can request a full refund within 30 days of purchase. After 30 days, refunds are store credit only.",
+            "attributes": {"team": "billing"},
+            "custom_attributes": {"source": "help-center"},
+        },
+        {
+            "context_id": "chat-ana-0412",
+            "title": "Chat with Ana",
+            "user_name": "Ana",
+            "happened_at": "2026-04-12",
+            "conversation": [
+                {"role": "user", "content": "I bought the Pro plan 3 weeks ago. Can I still get my money back?"},
+                {"role": "assistant", "content": "Yes. You are inside the 30-day window, so you get a full refund."},
+            ],
+        },
+    ]),
+)
+ids = [item.id for item in result.data.results]
+```
+
+```bash cURL
+curl -X POST "https://api.hydradb.com/context/ingest" \
+  -H "Authorization: Bearer $HYDRADB_API_KEY" \
+  -H "API-Version: 2" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "database": "acme_unified",
+    "collection": "support",
+    "context": [
+      {
+        "context_id": "refund-policy",
+        "title": "Refund policy",
+        "text": "Customers can request a full refund within 30 days of purchase. After 30 days, refunds are store credit only.",
+        "attributes": {"team": "billing"},
+        "custom_attributes": {"source": "help-center"}
+      },
+      {
+        "context_id": "chat-ana-0412",
+        "title": "Chat with Ana",
+        "user_name": "Ana",
+        "happened_at": "2026-04-12",
+        "conversation": [
+          {"role": "user", "content": "I bought the Pro plan 3 weeks ago. Can I still get my money back?"},
+          {"role": "assistant", "content": "Yes. You are inside the 30-day window, so you get a full refund."}
+        ]
+      }
+    ]
+  }'
+```
+
+</CodeGroup>
+
+</Accordion>
+
+The Python SDK sends the list as a JSON string in the multipart `context` field. The API reads that field and a JSON body in the same way.
+
+### Request fields
+
+| Field | Type | Description |
+|---|---|---|
+| `database` | string | Required. The database to write to. |
+| `collection` | string | The collection to write to. If you omit it, the database's default collection is used. |
+| `context` | array | Required. 1 to 100 items. |
+| `upsert` | boolean | Default for each item's `upsert`. Default `true`. |
+| `enrich` | boolean | Default for each item's `enrich`. Default `true`. |
+| `instructions` | string | Default for each item's `instructions`. 4,000 characters or fewer. |
+| `graph_payload` | object | Your own entities and relations, keyed by `context_id`. Each key must name an item in this request. See [Bring Your Own Graph](/essentials/v2/bring-your-own-graph#using-byog-without-cypher). |
+
+### Item fields
+
+| Field | Type | Description |
+|---|---|---|
+| `context_id` | string | Your ID for the item. It cannot contain a comma. With `upsert: true`, a new item with the same ID replaces the old one. |
+| `title` | string | 1,024 UTF-8 bytes or fewer. |
+| `text` | string | Plain text. Send `text` or `conversation`. |
+| `conversation` | array | Turns as `{role, content}`. `role` is `user`, `assistant`, or `system`. Send `text` or `conversation`. |
+| `user_name` | string | The speaker of a text item, or the user in a conversation. Default `User`. |
+| `happened_at` | string | The date of the event, as `YYYY-MM-DD`. A full timestamp is refused. |
+| `attributes` | object | Your metadata. Query results return it as `metadata`, and `metadata_filters` can filter on it. |
+| `custom_attributes` | object | More metadata. Query results return it as `additional_metadata`. |
+| `enrich` | boolean | Extract entities and facts from this item. |
+| `instructions` | string | Enrichment instructions for this item. 4,000 characters or fewer. |
+| `upsert` | boolean | Replace an existing item with the same `context_id`. |
+| `forceful_relations` | object | `{context_ids, properties}`: other items that this item relates to. |
+| `acl` | array | Principals that can read this item. If you omit it, the item has no restriction. |
+
+### Limits
+
+- 100 items in one request.
+- 1 MiB of text in one item, and 8 MiB of text in one request.
+- An unknown field, at the request or item level, is refused with `400 INVALID_INPUT`. The error message lists the accepted fields.
+
+## 5. Poll the status with the same collection
+
+Ingestion is asynchronous. Poll [`GET /context/status`](/api-reference/v2/endpoint/source-status) until each item is `completed` or `errored`.
+
+<Warning>
+Send the same `collection` that you used for the ingest. If you omit it, the status call looks in the default collection. It then reports each item as `errored` with `FILE_NOT_FOUND`, although the item is still in progress in its own collection.
+</Warning>
+
+<Accordion title="Wait until the items are indexed: Python or cURL">
+
+<CodeGroup>
+
+```python Python SDK
+while True:
+    statuses = client.context.status(
+        database=database, collection="support", ids=ids
+    ).data.statuses
+    if all(s.indexing_status in ("completed", "errored") for s in statuses):
+        break
+    time.sleep(5)
+```
+
+```bash cURL
+curl "https://api.hydradb.com/context/status?database=acme_unified&collection=support&ids=refund-policy&ids=chat-ana-0412" \
+  -H "Authorization: Bearer $HYDRADB_API_KEY" \
+  -H "API-Version: 2"
+```
+
+</CodeGroup>
+
+</Accordion>
+
+## 6. Query
+
+Send [`POST /query`](/api-reference/v2/endpoint/query) without `type`. The query reads texts and conversations together. If you send `type: "knowledge"` or `type: "memory"`, the API ignores it, reads the whole corpus, and adds a `type_ignored_on_unified` entry to `meta.warnings`.
+
+<Accordion title="Query a unified database: Python or cURL">
+
+<CodeGroup>
+
+```python Python SDK
+results = client.query(
+    database=database,
+    collection="support",
+    query="Can a customer get a refund after three weeks?",
+)
+for chunk in results.data.chunks:
+    print(chunk.source_title, chunk.chunk_content)
+```
+
+```bash cURL
+curl -X POST "https://api.hydradb.com/query" \
+  -H "Authorization: Bearer $HYDRADB_API_KEY" \
+  -H "API-Version: 2" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "database": "acme_unified",
+    "collection": "support",
+    "query": "Can a customer get a refund after three weeks?"
+  }'
+```
+
+</CodeGroup>
+
+</Accordion>
+
+To filter on an item's `attributes`, use `metadata_filters`, for example `{"team": "billing"}`.
+
+## 7. What a unified database refuses
+
+| You send | Result |
+|---|---|
+| `type: "knowledge"` or `type: "memory"` on ingest | `400 CORPUS_TYPE_UNSUPPORTED`: `type "memory" is not valid on a unified database` |
+| `documents`, `memories`, or `app_knowledge` in a multipart form | `400 CORPUS_TYPE_UNSUPPORTED`: `this database is unified: send the content as context` |
+| `memories` or another split field in a JSON body | `400 INVALID_INPUT`: `unknown field "memories"`, with the list of accepted fields |
+| An item with both `text` and `conversation` | `400 INVALID_INPUT` |
+| A conversation `role` other than `user`, `assistant`, or `system` | `400 INVALID_INPUT` |
+| More than 100 items | `400 INVALID_INPUT`: `the maximum per request is 100` |
+
+A split database also accepts `context`. There, the items go to the memory corpus.
