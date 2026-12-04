@@ -156,13 +156,16 @@ security = SPEC["components"]["securitySchemes"]["BearerAuth"]
 require("prefix.secret" not in security.get("description", ""), "Bearer auth must describe the user's API key")
 providers = SPEC["paths"]["/connectors/providers"]["get"]
 require(any("BearerAuth" in rule for rule in providers.get("security", [])), "Provider catalog requires Bearer authentication")
+# The API can add selectors (for example `unified` for unified databases), but
+# it must keep the split selectors that the docs and SDKs use.
 for name in ("list.V2ListContentRequest", "sources.V2SourceDeleteRequest"):
-    require(SCHEMAS[name]["properties"]["type"].get("enum") == ["knowledge", "memory", "all"], f"{name}: preserve combined knowledge and memory requests")
+    require({"knowledge", "memory", "all"} <= set(SCHEMAS[name]["properties"]["type"].get("enum", [])), f"{name}: preserve combined knowledge and memory requests")
 for path in ("/context/relations", "/context/{id}/subgraph", "/context/subgraph"):
     for parameter in SPEC["paths"][path]["get"].get("parameters", []):
         if parameter.get("name") == "type":
-            require(parameter["schema"].get("enum") == ["knowledge", "memory"], f"{path}: publish knowledge and memory selectors")
-            require("`all`" not in parameter.get("description", ""), f"{path}: description must match the published selectors")
+            selectors = set(parameter["schema"].get("enum", []))
+            require({"knowledge", "memory"} <= selectors, f"{path}: publish knowledge and memory selectors")
+            require("all" in selectors or "`all`" not in parameter.get("description", ""), f"{path}: description must match the published selectors")
 require("all" in SCHEMAS["search.SourceType"].get("enum", []), "Query must retain combined knowledge and memory retrieval")
 filter_text = query["metadata_filters"].get("description", "")
 require("500" in filter_text and "64 KiB" in filter_text, "Query filters must document enforced list and byte limits")
