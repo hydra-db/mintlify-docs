@@ -1,9 +1,11 @@
 """Regression tests for canonical names and copy used across the live docs."""
 
+from html import unescape
 import json
 from pathlib import Path
 import re
 import unittest
+from urllib.parse import quote, unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,7 +13,7 @@ DEPRECATED_API_KEY = "HYDRA" + "_DB_API_KEY"
 
 
 def hidden_pages():
-    """Pages in a hidden navigation group: old copies kept for reference, not maintained."""
+    """Only hide pages absent from every visible navigation version."""
     def pages(value):
         if isinstance(value, str):
             return {value}
@@ -21,7 +23,10 @@ def hidden_pages():
             return set().union(set(), *(pages(item) for key, item in value.items() if key in {"pages", "groups", "tabs", "anchors", "dropdowns"}))
         return set()
     config = json.loads((ROOT / "docs.json").read_text())
-    return {ROOT / f"{slug}.mdx" for version in config["navigation"]["versions"] if version.get("hidden") for slug in pages(version)}
+    hidden, visible = set(), set()
+    for version in config["navigation"]["versions"]:
+        (hidden if version.get("hidden") else visible).update(pages(version))
+    return {ROOT / f"{slug}.mdx" for slug in hidden - visible}
 
 
 def live_files(pattern: str):
@@ -39,6 +44,32 @@ def live_files(pattern: str):
             "plugins",
         }):
             yield path
+
+
+def prose(text):
+    return re.sub(r"^[ \t]*```.*?^[ \t]*```", lambda m: "\n" * m[0].count("\n"), text, flags=re.M | re.S)
+
+
+def heading_slug(heading):
+    heading = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+    heading = re.sub(r"<[^>]+>", "", heading)
+    heading = re.sub(r"(?<!\w)(\*{1,3}|_{1,3})(\S.*?)\1(?!\w)", r"\2", heading)
+    heading = unescape(heading.replace("`", "")).strip().lower()
+
+    # Mirror @mintlify/common's getUnicodeId, slugify, and cleanHeadingId
+    # for the Markdown headings scanned here.
+    encoded = quote(re.sub(r"\s+", "-", heading), safe="-_.!~*'()")
+    slug = re.sub(r"[^a-zA-Z0-9_%]+", "-", encoded)
+    slug = re.sub(r"([a-zA-Z0-9]+)-([ts])(-|$)", r"\1\2\3", slug).strip("-")
+    return re.sub(r"""[?,;:!'"()\[\]{}]""", "", unquote(slug))
+
+
+def page_anchors(text):
+    headings = {heading_slug(m[1]) for m in re.finditer(r"^#{1,6}[ \t]+(.+)$", text, re.M)}
+    explicit = {
+        m[2] for m in re.finditer(r"""<[a-zA-Z][\w.-]*\s+[^<>]*?(?<!\S)id\s*=\s*(["'])([^"']+)\1""", text)
+    }
+    return headings, headings | explicit
 
 
 class DocsConsistencyTest(unittest.TestCase):
@@ -376,37 +407,40 @@ class SharedFactsTest(unittest.TestCase):
                 self.assertTrue(exists, f"{path.name}: {url} does not exist")
 
     def test_anchor_links_point_at_real_headings(self):
-        def prose(text):
-            return re.sub(r"^[ \t]*```.*?^[ \t]*```", "", text, flags=re.M | re.S)
-
-        def slug(heading):
-            heading = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
-            heading = re.sub(r"<[^>]+>", "", heading).replace("`", "").strip().lower()
-            return re.sub(r"[^\w\- ]", "", heading).replace(" ", "-")
-
         # A same-page link must match a real heading (the hygiene check's rule).
         # A link from another page may also use an explicit anchor tag.
-        headings, tagged = {}, {}
-        for path in live_files("*.mdx"):
-            text = prose(path.read_text(encoding="utf-8"))
-            headings[path] = {slug(m.group(1)) for m in re.finditer(r"^#{1,6}\s+(.*)$", text, re.M)}
-            tagged[path] = headings[path] | set(re.findall(r'<(?:a|span) id="([^"]+)"', text))
+        texts = {path: prose(path.read_text(encoding="utf-8")) for path in live_files("*.mdx")}
+        anchors = {path: page_anchors(text) for path, text in texts.items()}
         missing = []
-        for path, own in headings.items():
+        for path, text in texts.items():
             relative = str(path.relative_to(ROOT))
             if "/v2/" not in f"/{relative}" and relative != "AGENTS.mdx":
                 continue
-            text = prose(path.read_text(encoding="utf-8"))
-            for target, anchor in re.findall(r"\]\((/[^)#\s]*)?#([^)\s]+)\)", text):
-                if not target:
-                    known = own
-                else:
-                    known = tagged.get(ROOT / f"{target.strip('/')}.mdx")
-                if known is None:
-                    missing.append(f"{relative}: {target} is not a page")
-                elif anchor not in known:
-                    missing.append(f"{relative}: {target}#{anchor}")
+            for match in re.finditer(r"\]\((/[^)#\s]*)?#([^)\s]+)\)", text):
+                target, anchor = match.groups(default="")
+                line = text.count("\n", 0, match.start()) + 1
+                if target and ROOT / f"{target.strip('/')}.mdx" not in anchors:
+                    missing.append(f"{relative}:{line}: {target} is not a page")
+                    continue
+                known = anchors[ROOT / f"{target.strip('/')}.mdx"][1] if target else anchors[path][0]
+                if unquote(anchor) not in known:
+                    missing.append(f"{relative}:{line}: {target}#{anchor} is not an anchor")
         self.assertEqual([], missing, "\n".join(missing))
+
+    def test_redirect_fragments_point_at_real_anchors(self):
+        config = json.loads(self.read("docs.json"))
+        for redirect in config["redirects"]:
+            destination = redirect["destination"]
+            target = urlsplit(destination)
+            if not target.fragment:
+                continue
+            with self.subTest(source=redirect["source"], destination=destination):
+                page = ROOT / unquote(target.path).strip("/")
+                candidates = (ROOT / f"{page.relative_to(ROOT)}.mdx", page / "index.mdx")
+                path = next((candidate for candidate in candidates if candidate.is_file()), None)
+                self.assertIsNotNone(path, f"docs.json: {destination} does not point at a page")
+                _, anchors = page_anchors(prose(path.read_text(encoding="utf-8")))
+                self.assertIn(unquote(target.fragment), anchors, f"docs.json: {destination} is not an anchor")
 
     def test_guides_do_not_show_internal_query_fields(self):
         for path in live_files("*.mdx"):

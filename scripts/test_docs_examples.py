@@ -528,7 +528,7 @@ class TypeScriptExamples(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         finally:
             shutil.rmtree(work, ignore_errors=True)
-        self.assertGreaterEqual(count, 85)
+        self.assertGreaterEqual(count, 100)
 
 
 class EndpointPages(unittest.TestCase):
@@ -575,7 +575,7 @@ class EndpointPages(unittest.TestCase):
                 # for this operation's request body.
                 leaf = name.split(".")[-1].split("[")[0]
                 self.assertIn(f'"{leaf}"', FULL_TEXT.get(template, SPEC_TEXT), f"{page.name}: {name}")
-        self.assertGreaterEqual(checked, 55)
+        self.assertGreaterEqual(checked, 60)
 
 
 class JsonAndCurlExamples(unittest.TestCase):
@@ -610,7 +610,7 @@ class JsonAndCurlExamples(unittest.TestCase):
                     if isinstance(sample, dict) and "query" in sample and "database" in sample \
                             and "params" not in sample:
                         self.assertEqual([], unknown_keys(sample, request_schema(operation("POST", "/query")[1])))
-        self.assertGreaterEqual(count, 85)
+        self.assertGreaterEqual(count, 120)
 
     @staticmethod
     def curl_calls(source):
@@ -662,7 +662,7 @@ class JsonAndCurlExamples(unittest.TestCase):
                         if bound and source.strip() in request_example:
                             self.assertEqual(bound, (method, operation(method, path)[0]),
                                              "the request example does not call the endpoint this page documents")
-        self.assertGreaterEqual(calls, 70)
+        self.assertGreaterEqual(calls, 80)
 
     def test_status_values_are_the_documented_ones(self):
         pages = V2_PAGES + sorted((ROOT / "snippets").glob("*.mdx"))
