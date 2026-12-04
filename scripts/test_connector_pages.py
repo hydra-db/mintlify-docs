@@ -347,6 +347,40 @@ class ConnectorCopyPagesTest(unittest.TestCase):
                 for document in load_copy(row["provider"])["documents"]:
                     self.assertTrue(document["attributes"], document["name"])
 
+    def test_copy_describes_production_deletion_checks(self):
+        # Providers with deletion checks enabled in production as of 2026-12-04.
+        enabled = (
+            "slack", "github", "linear", "gmail", "notion", "jira", "confluence", "sharepoint",
+            "airtable", "asana", "attio", "avoma", "bamboohr", "bookstack", "calendly", "clickup",
+            "coda", "contentful", "datadog", "discord", "dropbox", "figma", "fireflies", "gitlab",
+            "gong", "google-drive", "granola", "greenhouse", "guru", "helpscout", "hubspot",
+            "intercom", "klaviyo", "launchdarkly", "mailchimp", "monday", "okta", "pagerduty",
+            "pardot", "pipedrive", "posthog", "quickbooks", "recurly", "sendgrid", "sentry",
+            "shortcut", "smartsheet", "surveymonkey", "typeform", "wrike", "xero", "zoho-crm", "zoom",
+        )
+        for provider in enabled:
+            key = provider.replace("-", "_")
+            if not (COPY / f"{key}.json").is_file():
+                continue
+            with self.subTest(provider=provider):
+                deletes = load_copy(key)["sync"]["deletes"].lower()
+                self.assertNotIn("are not removed", deletes)
+                self.assertIn("about once a day", deletes)
+
+        self.assertEqual(
+            "Rows deleted in ServiceNow stay searchable in HydraDB. An article that is retired, or a catalog item that is deactivated, is not removed when it stops being read.",
+            load_copy("servicenow")["sync"]["deletes"],
+        )
+
+    def test_quickbooks_copy_supports_live_companies(self):
+        text = (COPY / "quickbooks.json").read_text().lower()
+        self.assertTrue(any(field["name"] == "is_sandbox" for field in load_copy("quickbooks")["connect"]["settings"]))
+        self.assertNotIn("sandbox companies only", text)
+
+    def test_sentry_copy_uses_a_personal_token(self):
+        self.assertIn("personal authentication token", load_copy("sentry")["connect"]["auth"].lower())
+        self.assertNotIn("internal integration", (COPY / "sentry.json").read_text().lower())
+
     def test_a_copy_file_missing_a_section_or_label_is_rejected(self):
         broken = json.loads((COPY / "slack.json").read_text())
         del broken["not_synced"]
