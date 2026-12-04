@@ -381,7 +381,7 @@ class UnifiedNarrativeTest(unittest.TestCase):
         # Both spellings of a scope field must agree, and scope names should not change.
         scoping = self.read("essentials/v2/databases-and-collections.mdx")
         self.assertIn("If a request sends both with different values", scoping)
-        self.assertIn("a changed scope name orphans the context", scoping)
+        self.assertIn("does not read the context written under the old one", scoping)
         # @hydradb/mcp 1.11 never repeats a write whose outcome is unknown; the token check is cached 30 s.
         mcp = self.read("plugins/mcp.mdx")
         self.assertIn("the error says the outcome is unknown", mcp)
