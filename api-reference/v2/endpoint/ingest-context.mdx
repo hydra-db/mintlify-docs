@@ -142,6 +142,76 @@ Files rejected with `E1002` have no ingestion status record. Handle the format e
 
 </Accordion>
 
+## Rate limits
+
+Uploads are limited **per organization**. Every database, collection and API key in your organization shares one budget, so three loaders running in parallel get the same total throughput as one.
+
+Each request is checked against these limits:
+
+| Limit | What counts | Ship | Scale | Enterprise |
+| --- | --- | --- | --- | --- |
+| Requests | Each call to `POST /context/ingest` | 25 per second and 600 per minute | 100 per second and 3,000 per minute | No limit |
+| Items | Each file in `documents` and each object in `app_knowledge`, one by one | 1,000 at once, then 5 per second (300 per minute) | No limit | No limit |
+| Bytes | The size of the files in `documents` | 50 MiB per second and 250 MiB per minute | 100 MiB per second and 1 GiB per minute | No limit |
+| Memory words | Words in the `memories` items | 20,000 per second and 100,000 per minute | 40,000 per second and 400,000 per minute | No limit |
+
+- **Items are counted one by one.** A request with 20 app sources uses 20 items. Batching saves requests, not items.
+- **Budgets refill continuously.** They do not reset at the top of the minute. "600 per minute" means up to 600 at once, then 10 more every second.
+- **The per-second budget is also the most one request can carry.** On Ship, a request with more than 1,000 items, 50 MiB of files or 20,000 memory words in total returns `413`. On Scale the totals are 100 MiB of files and 40,000 memory words. Split the batch and send it again. A single memory over the words total also returns `413`: shorten it. Each file is still capped at 50 MB on every plan (see [Supported file formats](#supported-file-formats)).
+- **Every `429` carries `Retry-After`** in seconds, and the message repeats it. It is the wait until the whole refused request fits, so wait that long and send the same request again.
+- **A refused request can still cost a request.** A request refused by the item, byte or word limit has already counted toward the request limit, so retrying without waiting uses up the request budget too.
+
+The `429` message names the limit that refused the request:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "RATE_LIMITED",
+    "message": "ingestion_items items rate limit exceeded (limit: 1000). Please retry in 20 second(s)."
+  }
+}
+```
+
+| Message starts with | Limit |
+| --- | --- |
+| `ingestion rps` or `ingestion rpm` | Requests |
+| `ingestion_items` | Items |
+| `knowledge_bytes` | Bytes (the number is in bytes) |
+| `memory_tokens` | Memory words |
+
+### Pace a large load
+
+Run **one** loader per organization and let `Retry-After` set the pace. On Ship, the first 1,000 items go through at once and then about 300 a minute, so 10,000 app sources take about 30 minutes.
+
+```python httpx
+import json
+import os
+import time
+
+import httpx
+
+
+def ingest_in_batches(sources, database="acme_corp", batch_size=100):
+    headers = {"Authorization": f"Bearer {os.environ['HYDRADB_API_KEY']}", "API-Version": "2"}
+    with httpx.Client(base_url="https://api.hydradb.com", headers=headers, timeout=60) as http:
+        for start in range(0, len(sources), batch_size):
+            form = {
+                "type": "knowledge",
+                "database": database,
+                "app_knowledge": json.dumps(sources[start : start + batch_size]),
+            }
+            while True:
+                # (None, value) sends a plain multipart field, not a file.
+                response = http.post("/context/ingest", files={k: (None, v) for k, v in form.items()})
+                if response.status_code != 429:
+                    response.raise_for_status()
+                    break
+                # Wait as long as the server says, then send the same batch again.
+                time.sleep(int(response.headers.get("Retry-After", "1")))
+```
+
 ## Shared item fields
 
 Items in `document_metadata`, `app_knowledge`, and `memories` share three fields. The per-type tables under [Examples and item fields](#examples-and-item-fields) list only what differs.
