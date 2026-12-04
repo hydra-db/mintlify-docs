@@ -179,9 +179,10 @@ class UnifiedNarrativeTest(unittest.TestCase):
     def test_connector_enforcement_requires_a_human_session_even_for_false(self):
         text = self.read("essentials/v2/connectors.mdx")
         section = text.split("## 5. ACL", 1)[1].split("### Examples", 1)[0]
-        for phrase in ("signed-in human", "owner or writer", "API-key clients must omit", "even `false`", "dashboard", "Enforce ACL", "`acl_supported: true`", "`false`", "persistent", "warning"):
+        for phrase in ("signed-in human", "owner or writer", "API-key clients must omit", "even `false`", "dashboard", "Enforce ACL", "`acl_supported: true`", "`false`", "hidden from search", "warning"):
             self.assertIn(phrase, section)
-        self.assertIn("valid private ACLs", section)
+        self.assertIn("readable by everyone who can query the collection", section)
+        self.assertNotIn("remains public", section)
         self.assertNotRegex(section, r"API.key[^.\n]*send[^.\n]*false")
 
     def test_memory_authorization_covers_mutations_and_adjacent_examples(self):
