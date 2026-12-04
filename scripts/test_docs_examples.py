@@ -419,8 +419,8 @@ class PythonExamples(unittest.TestCase):
                         ran += self.run_page(page, fake, sync_client)
             finally:
                 os.chdir(previous)
+        self.known.report(self, ran)  # First, so the warnings print even when a check below fails.
         self.assertEqual([], fake.failures)
-        self.known.report(self, ran)
         self.assertGreaterEqual(ran, 90)
         # Every endpoint page has a Python request example that calls its endpoint,
         # and nearly all of them were answered with the page's documented response.
@@ -497,21 +497,22 @@ class TypeScriptExamples(unittest.TestCase):
             result = subprocess.run([str(tsc), "-p", str(work)], capture_output=True, text=True)
         finally:
             shutil.rmtree(work, ignore_errors=True)
-        # Group tsc's errors by block: "<file>.ts(row,col): error TS...", then indented detail lines.
-        errors, current = {}, None
+        # Split tsc's output into diagnostics: "<file>.ts(row,col): error TS..." plus its
+        # indented detail lines. Each diagnostic is matched on its own, so a known error
+        # in a block does not hide another error in the same block.
+        diagnostics = []  # [where, text]
         for row in (result.stdout + result.stderr).splitlines():
             located = re.match(r"(?:.*/)?([^/(]+\.ts)\(\d+,\d+\): ", row)
-            if located:
-                current = origin.get(located.group(1), located.group(1))
-            elif not row.startswith(" "):
-                current = row
-            errors.setdefault(current, []).append(row)
+            if located or not row.startswith(" ") or not diagnostics:
+                where = origin.get(located.group(1), located.group(1)) if located else row
+                diagnostics.append([where, row])
+            else:
+                diagnostics[-1][1] += "\n" + row
         known = KnownFailures("typescript")
-        unexpected = {where: rows for where, rows in errors.items()
-                      if not known.allowed(where, "\n".join(rows))}
-        self.assertEqual({}, unexpected, result.stdout + result.stderr)
-        self.assertTrue(errors or result.returncode == 0, result.stdout + result.stderr)
+        unexpected = [text for where, text in diagnostics if not known.allowed(where, text)]
         known.report(self, count)
+        self.assertEqual([], unexpected, result.stdout + result.stderr)
+        self.assertTrue(diagnostics or result.returncode == 0, result.stdout + result.stderr)
         self.assertGreaterEqual(count, 100)
 
 
@@ -608,7 +609,13 @@ class JsonAndCurlExamples(unittest.TestCase):
             sends_body = re.search(r"\s(?:-d|--data|--data-raw|-F|--form)\b", command) and " -G" not in command
             yield (explicit.group(1) if explicit else "POST" if sends_body else "GET"), url.group(1), command
 
-    def check_curl(self, method, path, command):
+    def check_curl(self, method, path, command, where="", known=None):
+        """Check one curl call. A spec-field mismatch that `known` allows is skipped, and
+        every other check on the call still runs."""
+        def field_check(ok, message):
+            if not ok and not (known and known.allowed(where, message)):
+                self.fail(message)
+
         _, op = operation(method, path)
         if "AUTH[@]" not in command:  # The quickstart keeps both headers in a shell array.
             self.assertIn("API-Version: 2", command)
@@ -616,7 +623,7 @@ class JsonAndCurlExamples(unittest.TestCase):
         schema = request_schema(op)
         properties = schema.get("properties", {})
         for field in re.findall(r"(?:-F|--form) ['\"]?(\w+)=", command):
-            self.assertIn(field, properties, "form field is not in the spec")
+            field_check(field in properties, f"form field {field} is not in the spec")
         declared = {p["name"] for p in op.get("parameters", [])}
         inline = re.search(re.escape(path) + r"\?([^\s'\"]+)", command)
         for field in re.findall(r"--data-urlencode ['\"]?(\w+)=", command) + \
@@ -625,7 +632,8 @@ class JsonAndCurlExamples(unittest.TestCase):
         body = re.search(r"(?:-d|--data|--data-raw) '(\{.*\})'", command, re.S)
         if body:
             sent = json.loads(body.group(1))
-            self.assertEqual([], unknown_keys(sent, schema), "JSON body has a field the spec does not declare")
+            unknown = unknown_keys(sent, schema)
+            field_check(not unknown, f"JSON body has fields the spec does not declare: {unknown}")
             self.assertFalse(set(sent) & INTERNAL_REQUEST)
             for required in schema.get("required", []):
                 self.assertIn(required, sent, "JSON body lacks a required field")
@@ -645,12 +653,7 @@ class JsonAndCurlExamples(unittest.TestCase):
                     calls += 1
                     where = f"{page.relative_to(ROOT)}:{line}"
                     with self.subTest(example=where, call=f"{method} {path}"):
-                        try:
-                            self.check_curl(method, path, command)
-                        except AssertionError as error:
-                            if not known.allowed(where, str(error)):
-                                raise
-                            continue
+                        self.check_curl(method, path, command, where, known)
                         if bound and source.strip() in request_example:
                             self.assertEqual(bound, (method, operation(method, path)[0]),
                                              "the request example does not call the endpoint this page documents")
