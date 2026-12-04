@@ -174,7 +174,8 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn('`"auto"` also resolves to `0.8`', alpha)
         self.assertNotIn('which `"auto"`', alpha)
         self.assertIn('`"auto"` (the default)', text.split('<td>`mode`</td>', 1)[1].split('</td>', 1)[0])
-        self.assertIn("auto selector", self.read("plugins/cli.mdx"))
+        cli_mode = next(line for line in self.read("plugins/cli.mdx").splitlines() if line.startswith("| `--mode`"))
+        self.assertIn("(`auto`)", cli_mode)
 
     def test_connector_enforcement_requires_a_human_session_even_for_false(self):
         text = self.read("essentials/v2/connectors.mdx")
@@ -274,12 +275,12 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("hydradb database create my-db", text)
         self.assertIn("### Deprecated aliases", text)
         self.assertIn("### Persistent configuration", text)
-        self.assertIn("`--kind`", text)
-        self.assertIn("knowledge text", text.split("| `--markdown`", 1)[1].split("\n", 1)[0])
-        self.assertIn("| `--additional-graph-context`", text)
-        self.assertIn("`--additional_graph_context` is also accepted", text)
-        self.assertIn("`response_warnings`", text)
-        self.assertIn("effective `scope`", text)
+        # Flags and output are those of the released hydradb-cli (v0.2.0).
+        self.assertEqual(2, text.count("| `--kind` |"))
+        self.assertIn("| `--context` |", text)
+        self.assertIn("memory only", text.split("| `--markdown`", 1)[1].split("\n", 1)[0])
+        for unreleased in ("--type", "--additional-graph-context", "--query-explicit-relations", "response_warnings", "cli_scope", "auto selector"):
+            self.assertNotIn(unreleased, text)
 
     def test_client_auto_selection_is_not_documented_as_a_backend_wire_type(self):
         context = self.read("essentials/v2/context.mdx")
