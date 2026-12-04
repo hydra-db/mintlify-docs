@@ -388,6 +388,41 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("https://dashboard.hydradb.com/keys?tab=sessions", mcp)
         self.assertIn("A bare value behaves as `equals`", self.read("essentials/v2/metadata.mdx"))
 
+    def test_reference_rows_cover_shipped_request_and_status_fields(self):
+        spec = json.loads(self.read("api-reference/v2/openapi.json"))
+        schemas = spec["components"]["schemas"]
+        # Every documented query field is a property of the published request.
+        query = self.read("api-reference/v2/endpoint/query.mdx")
+        for name in ("ids", "table_limit", "temporal_reasoning"):
+            self.assertIn(name, schemas["search.QueryRequest"]["properties"])
+            self.assertIn(f'<Field name="{name}"', query)
+        # Connector health fields named on the pages exist in the published responses.
+        status = self.read("api-reference/v2/endpoint/get-connector-status.mdx")
+        for name in ("resources_retrying", "resources_failing"):
+            self.assertIn(name, schemas["handler.connectorStatusResponse"]["properties"])
+            self.assertIn(f"`{name}`", status)
+        for name in ("sync_state", "next_attempt_at", "failing_since", "consecutive_failures", "backfill_status", "backfill_retrying", "backfill_last_error"):
+            self.assertIn(name, schemas["handler.connectorResourceStatus"]["properties"])
+            self.assertIn(f"`{name}", status)
+        self.assertIn("health_counts", schemas["handler.connectorListResponse"]["properties"])
+        self.assertIn("`include=health`", self.read("api-reference/v2/endpoint/list-connectors.mdx"))
+        # The ingest endpoint takes JSON as well as a form, and a 202 can carry failed items.
+        ingest = self.read("api-reference/v2/endpoint/ingest-context.mdx")
+        self.assertIn("application/json", spec["paths"]["/context/ingest"]["post"]["requestBody"]["content"])
+        self.assertNotIn("Multipart, not JSON", ingest)
+        self.assertIn("also accepts a JSON body with a `context` list", ingest)
+        self.assertIn('check `data.results` for `status: "failed"`', ingest)
+        # Scoped keys, and the codes a failed source reports.
+        self.assertIn("A call outside the key's scope returns `403 FORBIDDEN`.", self.read("api-reference/v2/index.mdx"))
+        errors = self.read("api-reference/v2/error-responses.mdx")
+        for code in ("E1001", "E1003", "E1005", "E1006", "E2003", "E7005", "E9001", "E9002"):
+            self.assertIn(f"| `{code}` |", errors)
+        # E6010 and E6011 are not in the app yet.
+        for code in ("E6010", "E6011"):
+            self.assertNotIn(code, errors)
+        self.assertIn("503", spec["paths"]["/context/status"]["get"]["responses"])
+        self.assertIn("`503 SERVICE_UNAVAILABLE` when the status could not be read", self.read("api-reference/v2/endpoint/source-status.mdx"))
+
     def test_repaired_local_links_have_stable_targets(self):
         links = {
             "essentials/v2/context.mdx": ("#link-sources-deterministically", "essentials/v2/context.mdx", "## Link sources deterministically"),
