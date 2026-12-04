@@ -320,6 +320,53 @@ class UnifiedNarrativeTest(unittest.TestCase):
             self.assertIn(f"| `{variable}` |", text)
         self.assertIn("`DO_NOT_TRACK=1`", text)
 
+    def test_reference_pages_state_what_production_does(self):
+        # Rate limits are bucketed per organization, not per API key.
+        index = self.read("api-reference/v2/index.mdx")
+        errors = self.read("api-reference/v2/error-responses.mdx")
+        self.assertIn("Limits apply per organization", index)
+        self.assertNotIn("per API key", index)
+        self.assertNotIn("The key exceeded", errors)
+        # The 50 MB cap covers the whole upload request as well as each file.
+        ingest = self.read("api-reference/v2/endpoint/ingest-context.mdx")
+        self.assertIn("so can the whole request", ingest)
+        # A deleting database leaves the list at once; only the status call shows the end.
+        delete = self.read("api-reference/v2/endpoint/delete-database.mdx")
+        self.assertNotIn("gone from `GET /databases`", delete)
+        self.assertIn("returns `DATABASE_NOT_FOUND`. The database leaves `GET /databases` as soon as deletion starts", delete)
+        self.assertIn("still deleting returns `202` or `200`", delete)
+        # A schema field conflict is 409 CONFLICT.
+        schema = self.read("api-reference/v2/endpoint/update-metadata-schema.mdx")
+        conflict = schema.split("```json Conflict", 1)[1].split("```", 1)[0]
+        self.assertIn('"code": "CONFLICT"', conflict)
+        self.assertIn("`CONFLICT` for a field conflict", errors)
+        # graph_context: false is honoured in every mode.
+        for relative in ("api-reference/v2/endpoint/query.mdx", "api-reference/v2/endpoint/query-overview.mdx",
+                         "essentials/v2/query.mdx", "plugins/cli.mdx", "AGENTS.mdx"):
+            text = self.read(relative)
+            with self.subTest(relative=relative):
+                self.assertNotRegex(text, r"only takes effect in `?fast")
+                self.assertNotIn("always includes", text)
+                self.assertNotIn("always include the graph slice", text)
+
+    def test_spreadsheet_postgres_and_sdk_claims_match_the_releases(self):
+        # Typed tables come from CSV, TSV and .xlsx. Other spreadsheet formats are text.
+        context = self.read("essentials/v2/context.mdx")
+        self.assertIn("A CSV, TSV or Excel `.xlsx` file uploaded here is ingested two ways at once.", context)
+        self.assertIn("(`.xls`, `.xlsm`, `.xlsb`, `.ods`) are indexed as text", context)
+        # pg_hydradb is Elastic License 2.0, needs a superuser, and reports usage by default.
+        postgres = self.read("plugins/postgres.mdx")
+        self.assertNotIn("open source", postgres)
+        self.assertIn("Elastic License 2.0", postgres)
+        self.assertIn("Run this as a superuser.", postgres)
+        self.assertIn("Usage reports are on by default.", postgres)
+        self.assertIn("https://telemetry.hydradb.com/v1/pg-usage", postgres)
+        # hydradb-sdk 2.1.8 has no request map on connector resource updates.
+        sdks = self.read("api-reference/v2/sdks.mdx")
+        self.assertNotIn("`request` map", sdks)
+        self.assertNotIn("no class of their own", sdks)
+        self.assertNotIn("Until your registry has them", sdks)
+
     def test_repaired_local_links_have_stable_targets(self):
         links = {
             "essentials/v2/context.mdx": ("#link-sources-deterministically", "essentials/v2/context.mdx", "## Link sources deterministically"),
