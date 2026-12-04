@@ -284,11 +284,13 @@ class UnifiedNarrativeTest(unittest.TestCase):
         for unreleased in ("--type", "--additional-graph-context", "--query-explicit-relations", "response_warnings", "cli_scope", "auto selector"):
             self.assertNotIn(unreleased, text)
 
-    def test_client_auto_selection_is_not_documented_as_a_backend_wire_type(self):
+    def test_context_defaults_match_the_released_clients(self):
+        # hydradb-cli 0.2.0 and @hydradb/mcp 1.11 store text as a memory by default;
+        # neither has an auto selector. The API defaults to knowledge.
         context = self.read("essentials/v2/context.mdx")
-        self.assertIn("client-side selection", context)
+        self.assertIn("store text as a memory by default", context)
         self.assertIn("defaults to `type=knowledge`", context)
-        self.assertIn("`auto` is not an API wire value", context)
+        self.assertNotIn("auto select", context)
         self.assertNotIn("`type=traces`", context)
         self.assertIn("default is `\"knowledge\"`", self.read("AGENTS.mdx"))
         self.assertIn('default=`"knowledge"`', self.read("api-reference/v2/endpoint/ingest-context.mdx"))
