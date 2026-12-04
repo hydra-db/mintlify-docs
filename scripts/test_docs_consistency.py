@@ -268,6 +268,8 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("hydradb login\n", text)
         self.assertNotIn("hydradb login --", text)
         self.assertNotIn("--api-key", text)
+        self.assertIn("`hydradb login` needs a terminal", text)
+        self.assertRegex(text, r"\| `hydradb logout` \|[^\n]*every saved default")
         self.assertIn("masked prompt", text)
         self.assertIn("`0600`", text)
         self.assertIn("hydradb database list", text)
@@ -306,6 +308,17 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("hydradb-mcp http", text)
         for unreleased in ("hydradb-mcp-http", "scope_notice", "warnings_omitted", "No database is required"):
             self.assertNotIn(unreleased, text)
+        # Upgrade step: a global copy shadows npx, and pins 1.2.2 to 1.9.3 do not start.
+        self.assertIn("npm install -g @hydradb/mcp@latest", text)
+        self.assertIn("npm error could not determine executable to run", text)
+        self.assertNotIn("@0.0.1", text)
+        # The self-hosting example must not tell readers to claim HydraDB's hostname.
+        self.assertIn("ALLOWED_HOSTS=mcp.example.com", text)
+        self.assertNotIn("ALLOWED_HOSTS=mcp.hydradb.com", text)
+        for variable in ("HYDRADB_MCP_GRAPH_TOOLS", "HYDRADB_MCP_CONNECTOR_TOOLS", "HYDRADB_MCP_DATABASE_TOOLS",
+                         "HYDRADB_MCP_LEGACY_TOOLS", "HYDRADB_TELEMETRY", "POSTHOG_PROJECT_TOKEN", "POSTHOG_HOST"):
+            self.assertIn(f"| `{variable}` |", text)
+        self.assertIn("`DO_NOT_TRACK=1`", text)
 
     def test_repaired_local_links_have_stable_targets(self):
         links = {
