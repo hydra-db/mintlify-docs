@@ -289,17 +289,21 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("default is `\"knowledge\"`", self.read("AGENTS.mdx"))
         self.assertIn('default=`"knowledge"`', self.read("api-reference/v2/endpoint/ingest-context.mdx"))
 
-    def test_mcp_api_key_connection_can_choose_its_scope_after_authentication(self):
+    def test_mcp_page_matches_the_released_server(self):
+        # @hydradb/mcp needs a database to start, ships one binary, and prints a
+        # Resolved scope line. Fields from unreleased branches stay off the page.
         text = self.read("plugins/mcp.mdx")
         quickstart = text.split("## Configuration", 1)[0]
-        self.assertNotIn('"X-HydraDB-Database"', quickstart)
-        self.assertNotIn('"HYDRADB_DATABASE"', quickstart)
+        self.assertEqual(2, quickstart.count('"X-HydraDB-Database": "your-database"'))
+        self.assertEqual(4, quickstart.count('"HYDRADB_DATABASE": "your-database"'))
+        self.assertRegex(text, r"\| `HYDRADB_DATABASE`[^\n]*\*Required\*")
+        self.assertIn("names no database is refused with `400`", text)
         self.assertIn("hydradb_databases", text)
         self.assertIn("hydradb_database_create", text)
-        self.assertNotIn("names no database is refused", text)
-        self.assertIn("`scope_notice`", text)
-        self.assertIn("`warnings_omitted`", text)
-        self.assertIn("rejected before an API call", text)
+        self.assertIn("`Resolved scope`", text)
+        self.assertIn("hydradb-mcp http", text)
+        for unreleased in ("hydradb-mcp-http", "scope_notice", "warnings_omitted", "No database is required"):
+            self.assertNotIn(unreleased, text)
 
     def test_repaired_local_links_have_stable_targets(self):
         links = {
