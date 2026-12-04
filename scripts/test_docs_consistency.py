@@ -369,6 +369,25 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertNotIn("no class of their own", sdks)
         self.assertNotIn("Until your registry has them", sdks)
 
+    def test_guides_keep_the_access_and_scoping_facts(self):
+        # A file upload carries no acl; the public way to restrict one is the metadata PATCH.
+        context = self.read("essentials/v2/context.mdx")
+        self.assertNotIn("multi-tenancy features", context)
+        self.assertIn("set its `acl` after upload with [`PATCH /context/{id}/metadata`]", context)
+        self.assertNotIn("RBAC-aware connectors", context)
+        query = self.read("essentials/v2/query.mdx")
+        self.assertIn("a directly ingested source with no `acl` is unrestricted", query)
+        self.assertIn("key on the database, the collections, the caller's `acl`", query)
+        # Both spellings of a scope field must agree, and scope names should not change.
+        scoping = self.read("essentials/v2/databases-and-collections.mdx")
+        self.assertIn("If a request sends both with different values", scoping)
+        self.assertIn("a changed scope name orphans the context", scoping)
+        # @hydradb/mcp 1.11 never repeats a write whose outcome is unknown; the token check is cached 30 s.
+        mcp = self.read("plugins/mcp.mdx")
+        self.assertIn("the error says the outcome is unknown", mcp)
+        self.assertIn("https://dashboard.hydradb.com/keys?tab=sessions", mcp)
+        self.assertIn("A bare value behaves as `equals`", self.read("essentials/v2/metadata.mdx"))
+
     def test_repaired_local_links_have_stable_targets(self):
         links = {
             "essentials/v2/context.mdx": ("#link-sources-deterministically", "essentials/v2/context.mdx", "## Link sources deterministically"),
