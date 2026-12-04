@@ -131,6 +131,7 @@ class Stubs:
     def database_status(self, database):
         return sdk.HandlerEnvelopeTenantsInfraStatusResponseV2(
             data=sdk.TenantsInfraStatusResponseV2(
+                database=database,
                 infra=sdk.TenantsInfraV2(ready_for_ingestion=True)
             )
         )
@@ -140,7 +141,7 @@ class Stubs:
         return sdk.HandlerConnectorCreateResponse(connector_id="conn_1")
 
     def connector_discover(self, id):
-        return sdk.HandlerDiscoverResponseBody(resources=[
+        return sdk.HandlerDiscoverResponseBody(provider="slack", resources=[
             sdk.HandlerDiscoveredResourceDto(id="C1", resource_type="channel", name="general")
         ])
 
@@ -148,7 +149,7 @@ class Stubs:
         for resource in resources:
             sdk.HandlerResourceMapping(**resource)
             self.test.assertLessEqual(set(resource), {"resource_id", "resource_type", "name"})
-        return sdk.HandlerConfigureResponse()
+        return sdk.HandlerConfigureResponse(connector_id=id)
 
     def ingest(self, type, database, collection, documents=None, document_metadata=None,
                app_knowledge=None, memories=None):
