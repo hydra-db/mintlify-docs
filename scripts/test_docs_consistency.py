@@ -214,8 +214,9 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("signed-in session", memory)
         self.assertIn("does not authenticate", memory)
         self.assertIn("every ingest, status check, and query", memory)
-        self.assertIn("`infer: true` (default)", memory)
-        self.assertIn("`infer: false`", memory)
+        self.assertIn("`infer: true`:", memory)
+        self.assertIn("`infer: false` (default)", memory)
+        self.assertNotIn("`infer: true` (default)", memory)
 
     def test_legacy_memory_instructions_are_not_public_guidance(self):
         for relative in (
@@ -230,6 +231,11 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("custom_instructions", self.read("essentials/v2/connectors.mdx"))
 
     def test_query_names_and_defaults_match_the_canonical_contract(self):
+        # The spec is the app's export, so the pages take their defaults from it.
+        request = json.loads(self.read("api-reference/v2/openapi.json"))["components"]["schemas"]["search.QueryRequest"]
+        type_default = request["properties"]["type"]["default"]
+        recency_default = re.search(r"Default `([\d.]+)`", request["properties"]["recency_bias"]["description"]).group(1)
+        stated = r'(?:Default|default|omitted means)[^\n|]*`(\d\.\d+)`'
         for relative in (
             "AGENTS.mdx",
             "essentials/v2/query.mdx",
@@ -240,10 +246,13 @@ class UnifiedNarrativeTest(unittest.TestCase):
                 self.assertIn("query_explicit_relations", text)
                 self.assertIn("additional_graph_context", text)
                 self.assertIn("data.additional_graph_context", text)
-                self.assertNotRegex(text, r'(?:Default|default|omitted means)[^\n|]*`0\.4`')
+                recency_lines = [line for line in text.splitlines() if "recency_bias" in line]
+                defaults = {value for line in recency_lines for value in re.findall(stated, line)}
+                self.assertEqual({recency_default}, defaults)
+                self.assertNotRegex(text, r'[Dd]efaults to `"?all"?`')
         reference = self.read("api-reference/v2/endpoint/query.mdx")
-        self.assertRegex(reference, r'name="type"[^\n]*default=`"all"`')
-        self.assertRegex(reference, r'name="recency_bias"[^\n]*default=`0\.6`')
+        self.assertRegex(reference, rf'name="type"[^\n]*default=`"{type_default}"`')
+        self.assertRegex(reference, rf'name="recency_bias"[^\n]*default=`{re.escape(recency_default)}`')
         self.assertIn('name="query_explicit_relations"', reference)
         self.assertIn('name="additional_graph_context"', reference)
         self.assertIn("request-time hint", reference)
