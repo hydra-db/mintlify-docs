@@ -74,7 +74,7 @@ curl -X POST 'https://api.hydradb.com/context/ingest' \
 
 <span id="size-limit"></span>
 
-Each file in `documents` can be up to **50 MB**. A larger file returns `413` with a message naming the file, and no part of the request is processed. Split larger files before uploading.
+Each file in `documents` can be up to **50 MiB**. A larger file returns `413` with a message naming the file, and no part of the request is processed. Split larger files before uploading.
 
 <Accordion title="View supported and unsupported file formats">
 
@@ -156,10 +156,12 @@ Each request is checked against these limits:
 | Memory words | Words in the `memories` items | 20,000 per second and 100,000 per minute | 40,000 per second and 400,000 per minute | No limit |
 
 - **Items are counted one by one.** A request with 20 app sources uses 20 items. Batching saves requests, not items.
-- **Budgets refill continuously.** They do not reset at the top of the minute. "600 per minute" means up to 600 at once, then 10 more every second.
-- **The per-second budget is also the most one request can carry.** On Ship, a request with more than 1,000 items, 50 MiB of files or 20,000 memory words in total returns `413`. On Scale the totals are 100 MiB of files and 40,000 memory words. Split the batch and send it again. A single memory over the words total also returns `413`: shorten it. Each file is still capped at 50 MB on every plan (see [Supported file formats](#supported-file-formats)).
-- **Every `429` carries `Retry-After`** in seconds, and the message repeats it. It is the wait until the whole refused request fits, so wait that long and send the same request again.
-- **A refused request can still cost a request.** A request refused by the item, byte or word limit has already counted toward the request limit, so retrying without waiting uses up the request budget too.
+- **Budgets refill continuously.** They do not reset at the top of the minute. On Ship, 1,000 items go through at once, then 5 more every second.
+- **A request must fit every number in its row.** On Ship you can send at most 25 requests in one second and 600 in one minute, so 600 requests cannot arrive at once.
+- **There is a most that one request can carry.** On every plan, one upload request can be at most 51 MiB in total (files plus form fields), and each file at most 50 MiB. On Ship, one request can also carry at most 1,000 items, 50 MiB of files and 20,000 memory words. On Scale, it can carry at most 40,000 memory words. A bigger request returns `413`: split the batch and send it again. A single memory over the words cap also returns `413`: shorten it.
+- **Every `429` carries `Retry-After`** in seconds, and the message repeats it. It is the wait until the limit named in the message has room for the request. Another limit can still refuse the retry with its own `Retry-After`, so keep waiting and resending until the request is accepted.
+- **A refused request still costs something.** A request refused by the item, byte or word limit has already counted toward the request limit, and one refused by the item limit has also used its bytes. Retrying without waiting uses up those budgets too.
+- **Supabase webhooks share the budget.** Each delivery from a [Supabase connector](/essentials/v2/connectors) counts as one request and one item.
 
 The `429` message names the limit that refused the request:
 
@@ -170,6 +172,10 @@ The `429` message names the limit that refused the request:
   "error": {
     "code": "RATE_LIMITED",
     "message": "ingestion_items items rate limit exceeded (limit: 1000). Please retry in 20 second(s)."
+  },
+  "meta": {
+    "request_id": "3f6c2a9e-8d41-4b7a-9c55-1e2f7a0b4d18",
+    "latency_ms": 9.4
   }
 }
 ```
@@ -184,6 +190,8 @@ The `429` message names the limit that refused the request:
 ### Pace a large load
 
 Run **one** loader per organization and let `Retry-After` set the pace. On Ship, the first 1,000 items go through at once and then about 300 a minute, so 10,000 app sources take about 30 minutes.
+
+Don't rely on the SDKs' built-in retries for this. They retry a `429` twice and wait at most 60 seconds each time, while a Ship item wait can reach 200 seconds. Use a loop like this one:
 
 ```python httpx
 import json
