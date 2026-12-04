@@ -74,7 +74,7 @@ curl -X POST 'https://api.hydradb.com/context/ingest' \
 
 <span id="size-limit"></span>
 
-Each file in `documents` can be up to **50 MB**. A larger file returns `413` with a message naming the file, and no part of the request is processed. Split larger files before uploading.
+Each file in `documents` can be up to **50 MiB**. A larger file returns `413` with a message naming the file, and no part of the request is processed. Split larger files before uploading.
 
 <Accordion title="View supported and unsupported file formats">
 
@@ -141,6 +141,83 @@ An unsupported file is rejected in the upload response and does not block other 
 Files rejected with `E1002` have no ingestion status record. Handle the format error from the upload response.
 
 </Accordion>
+
+## Rate limits
+
+Uploads are limited **per organization**. Every database, collection and API key in your organization shares one budget, so three loaders running in parallel get the same total throughput as one.
+
+Each request is checked against these limits:
+
+| Limit | What counts | Ship | Scale | Enterprise |
+| --- | --- | --- | --- | --- |
+| Requests | Each call to `POST /context/ingest` | 25 per second and 600 per minute | 100 per second and 3,000 per minute | No limit |
+| Items | Each file in `documents` and each object in `app_knowledge`, one by one | 1,000 at once, then 5 per second (300 per minute) | No limit | No limit |
+| Bytes | The size of the files in `documents` | 50 MiB per second and 250 MiB per minute | 100 MiB per second and 1 GiB per minute | No limit |
+| Memory words | Words in the `memories` items | 20,000 per second and 100,000 per minute | 40,000 per second and 400,000 per minute | No limit |
+
+- **Items are counted one by one.** A request with 20 app sources uses 20 items. Batching saves requests, not items.
+- **Budgets refill continuously.** They do not reset at the top of the minute. On Ship, 1,000 items go through at once, then 5 more every second.
+- **A request must fit every number in its row.** On Ship you can send at most 25 requests in one second and 600 in one minute, so 600 requests cannot arrive at once.
+- **There is a most that one request can carry.** On every plan, one upload request can be at most 51 MiB in total (files plus form fields), and each file at most 50 MiB. On Ship, one request can also carry at most 1,000 items, 50 MiB of files and 20,000 memory words. On Scale, it can carry at most 40,000 memory words. A bigger request returns `413`: split the batch and send it again. A single memory over the words cap also returns `413`: shorten it.
+- **Every `429` carries `Retry-After`** in seconds, and the message repeats it. It is the wait until the limit named in the message has room for the request. Another limit can still refuse the retry with its own `Retry-After`, so keep waiting and resending until the request is accepted.
+- **A refused request still costs something.** A request refused by the item, byte or word limit has already counted toward the request limit, and one refused by the item limit has also used its bytes. Retrying without waiting uses up those budgets too.
+
+The `429` message names the limit that refused the request:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "RATE_LIMITED",
+    "message": "ingestion_items items rate limit exceeded (limit: 1000). Please retry in 20 second(s)."
+  },
+  "meta": {
+    "request_id": "3f6c2a9e-8d41-4b7a-9c55-1e2f7a0b4d18",
+    "latency_ms": 9.4
+  }
+}
+```
+
+| Message starts with | Limit |
+| --- | --- |
+| `ingestion rps` or `ingestion rpm` | Requests |
+| `ingestion_items` | Items |
+| `knowledge_bytes` | Bytes (the number is in bytes) |
+| `memory_tokens` | Memory words |
+
+### Pace a large load
+
+Run **one** loader per organization and let `Retry-After` set the pace. On Ship, the first 1,000 items go through at once and then about 300 a minute, so 10,000 app sources take about 30 minutes.
+
+Don't rely on the SDKs' built-in retries for this. They retry a `429` twice and wait at most 60 seconds each time, while a Ship item wait can reach 200 seconds. Use a loop like this one:
+
+```python httpx
+import json
+import os
+import time
+
+import httpx
+
+
+def ingest_in_batches(sources, database="acme_corp", batch_size=100):
+    headers = {"Authorization": f"Bearer {os.environ['HYDRADB_API_KEY']}", "API-Version": "2"}
+    with httpx.Client(base_url="https://api.hydradb.com", headers=headers, timeout=60) as http:
+        for start in range(0, len(sources), batch_size):
+            form = {
+                "type": "knowledge",
+                "database": database,
+                "app_knowledge": json.dumps(sources[start : start + batch_size]),
+            }
+            while True:
+                # (None, value) sends a plain multipart field, not a file.
+                response = http.post("/context/ingest", files={k: (None, v) for k, v in form.items()})
+                if response.status_code != 429:
+                    response.raise_for_status()
+                    break
+                # Wait as long as the server says, then send the same batch again.
+                time.sleep(int(response.headers.get("Retry-After", "1")))
+```
 
 ## Shared item fields
 
