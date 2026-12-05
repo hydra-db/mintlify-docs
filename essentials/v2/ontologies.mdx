@@ -22,11 +22,11 @@ An extraction agent (a language model that works in steps and calls tools) reads
 
 - Only declared entity types and relationship types are written. Anything else is dropped.
 - Every fact keeps its quote and the position of that quote in the document.
-- Two mentions are merged into one node only when your identity rules say they are the same thing.
+- Two mentions become one entity when they have the same type and the same name.
 
 ### Searching
 
-A search agent answers a query in a few steps. It starts with a normal hybrid search on your query as written, then can:
+A search agent answers a query in a few steps. It starts with a normal hybrid search on your query as written. A direct question of fact, such as "what is the rent of lease L-2041?", is usually answered from one graph query. For harder questions the agent can:
 
 - run more searches;
 - find exact phrases inside one document;
@@ -59,23 +59,32 @@ An ontology is one JSON object with these fields:
 | `entities` | The kinds of things, keyed by type name, such as `Party` and `Lease`. |
 | `relationships` | The kinds of links, keyed by type name, such as `TENANT_OF`. |
 | `paths` | Named multi-step routes through the graph that are worth knowing about. |
-| `competency_questions` | The questions the ontology must answer, each with the graph query that answers it. |
 
 ### Entities
 
-Each entity type has a `description` (what it is), optional `instructions` (how to extract it), an `archetype` (`thing`, `event`, `concept` or `artifact`), its `properties`, an `identity` (when two mentions are the same instance), and optional `entry_point` and `navigation` hints for search.
+Each entity type has a `description` (what it is), optional `instructions` (how to extract it), an `archetype` (`thing`, `event`, `concept` or `artifact`), its `properties`, and optional `navigation`: plain text that tells the search agent where to go from an entity of this type.
 
-A **property** has a `type` (`string`, `text`, `integer`, `float`, `boolean`, `date`, `datetime`, or one of your value types), `many` (a list of values), `required`, and `temporal_evolution_guidelines`: plain text that tells the extraction agent how a value changes over time.
+Entity type names are written in PascalCase (`Party`) or UPPER_SNAKE_CASE (`ERROR_CODE`).
+
+### Names and identity
+
+Every entity has a required `name`. You do not declare it. Two mentions are the same entity when they have the same type and the same name, ignoring case and spacing: "Northwind Trading Ltd" and "northwind  trading ltd" are one `Party`, while a `Party` and a `Lease` with the same name are always two entities. When a thing has no natural name, the extraction agent writes one, such as "Invoice 4471".
+
+### Properties
+
+A property has:
+
+- a `description`;
+- a `type`: `string`, `text`, `integer`, `float`, `boolean`, `date`, `datetime`, or one of your value types;
+- `many`, for a list of values;
+- `required`;
+- `temporal_evolution_guidelines`: plain text that tells the extraction agent how a value changes over time.
 
 When a later document states a new value, HydraDB applies one fixed rule: a single value is replaced by the value from the most recently saved document, and a list gains the new values.
 
-### Identity
-
-Identity says when two mentions are the same instance. `key` lists the properties that identify one, such as `["name"]`, and `match` says how keys are compared: `exact`, `normalized`, `fuzzy` or `llm`. Identity is per type: two `Party` nodes named "Acme Ltd" merge, but a `Party` and a `Lease` with the same name never do.
-
 ### Relationships
 
-Each relationship type has `from` and `to` (the entity types it links; leave either out to allow any type), `cardinality`, optional `properties` (details of the link, such as a start date), a `description`, `symmetric` (direction carries no meaning), and `inverse_name` (how the link reads backwards).
+Each relationship type has `from` and `to` (the entity types it links; leave either out to allow any type), `cardinality`, optional `properties` (details of the link, such as a start date), a `description`, `symmetric` (direction carries no meaning), and `inverse_name` (how the link reads backwards). Relationship type names are written in UPPER_SNAKE_CASE.
 
 ### Always on
 
@@ -98,27 +107,25 @@ Two rules are not fields, because they always apply:
   },
   "entities": {
     "Party": {
-      "description": "A company or person that signs a lease, as landlord or tenant.",
+      "description": "A company or person that signs a lease, as landlord or tenant. Its name is the legal name in the parties clause.",
       "archetype": "thing",
-      "properties": {
-        "name": { "type": "string", "required": true }
-      },
-      "identity": { "key": ["name"], "match": "normalized" },
-      "entry_point": true
+      "navigation": "Follow TENANT_OF to the leases this party rents under."
     },
     "Lease": {
-      "description": "One signed lease of one property.",
+      "description": "One signed lease of one property. Its name is the lease reference, such as L-2041.",
       "instructions": "Create one Lease per signed agreement. An amendment updates its lease; it is not a new one.",
       "archetype": "artifact",
       "properties": {
-        "reference": { "type": "string", "required": true },
-        "start_date": { "type": "date" },
+        "start_date": {
+          "description": "The date the term starts.",
+          "type": "date"
+        },
         "annual_rent": {
+          "description": "The yearly rent before any rent-free period.",
           "type": "Money",
           "temporal_evolution_guidelines": "A rent review replaces the rent from the review date."
         }
       },
-      "identity": { "key": ["reference"], "match": "exact" },
       "navigation": "Follow TENANT_OF backwards to find who rents it."
     }
   },
@@ -137,16 +144,6 @@ Two rules are not fields, because they always apply:
       "pattern": "(p:Party)-[:TENANT_OF]->(l:Lease)",
       "description": "Every lease a party rents under."
     }
-  ],
-  "competency_questions": [
-    {
-      "question": "Which leases does {tenant} rent under?",
-      "cypher": "MATCH (p:Party {name: $tenant})-[:TENANT_OF]->(l:Lease) RETURN l.reference, l.start_date"
-    },
-    {
-      "question": "What is the annual rent of lease {reference}?",
-      "cypher": "MATCH (l:Lease {reference: $reference}) RETURN l.annual_rent"
-    }
   ]
 }
 ```
@@ -154,8 +151,7 @@ Two rules are not fields, because they always apply:
 A few notes on the example:
 
 - **`value_types`:** a value type is a base type plus an optional regular expression. A pattern also covers a fixed list of words, for example `"^(active|expired)$"`.
-- **`paths`:** the search agent and the graph query writer see these as known routes through the graph.
-- **`competency_questions`:** `cypher` is required. A `{placeholder}` in the question marks the part that varies, and the query reads it as a parameter, such as `$tenant`. HydraDB uses these questions to check the ontology (it warns about a type no question needs), as examples for the graph query writer, and as a test set.
+- **`paths`:** both the search agent and the graph query writer see these as known routes through the graph.
 
 ### Start from another ontology
 
@@ -165,8 +161,8 @@ Set `extends` to start from another ontology, such as `generic`. HydraDB copies 
 
 HydraDB checks an ontology when you create it.
 
-- **Errors** reject it. Examples: an unknown field, a missing `description`, a relationship that names an undeclared entity type, a pattern that does not compile, a competency question with no `cypher`, or a `cypher` that writes to the graph.
-- **Warnings** accept it but point at likely problems. Examples: an entity type no competency question needs, or a value type no property uses.
+- **Errors** reject it. Examples: an unknown field, a missing `description` on a type or a property, a relationship that names an undeclared entity type, a pattern that does not compile, or a path that walks a link the wrong way.
+- **Warnings** accept it but point at likely problems, such as a value type no property uses.
 
 Each finding has a `code`, the `path` of the field it is about (such as `entities.Lease.properties.annual_rent.type`), and a message that ends with how to fix it.
 
@@ -177,7 +173,7 @@ These endpoints are planned and not yet available. They are only available to or
 | Endpoint | What it does |
 |---|---|
 | `POST /ontologies` | Create an ontology. HydraDB assigns its id (`ont_…`) and version `1`. |
-| `POST /ontologies/{id}` | Save the next version of an ontology. The `name` cannot change. |
+| `POST /ontologies/{id}` | Save the next version of an ontology. The `name` must stay the same. |
 | `GET /ontologies` | List the ontologies you can use: HydraDB's library and your own. |
 | `GET /ontologies/{id}` | Get one ontology in full. Add `?version=N` for an older version. |
 | `POST /databases/{database}/collections` | Create a collection with an ontology. |
@@ -192,14 +188,14 @@ The response carries the new `id` and `version`. Creating a second ontology with
 
 ### Create a collection with an ontology
 
-Send either the id of an ontology you can use, or a full ontology inline, as the body of `POST /databases/{database}/collections`:
+Send one of three bodies to `POST /databases/{database}/collections`:
 
-```json
-{ "name": "leases", "ontology_id": "ont_…" }
-```
+| Body | The collection uses |
+|---|---|
+| `{"name": "leases"}` | `generic` |
+| `{"name": "leases", "ontology_id": "ont_…"}` | That ontology |
+| `{"name": "leases", "ontology": { … }}` | A full ontology sent inline. It is saved as one of your organization's ontologies first, named `leases-ontology` (or `leases-ontology-2`, `-3` and so on if that name is taken). |
 
-- An inline ontology (`"ontology": { … }`) is saved as one of your organization's ontologies first, with its own id.
-- Send neither field and the collection uses `generic`.
 - The collection keeps its own copy of the ontology version it was created with. Saving a new version of the ontology later does not change existing collections.
 - A collection's ontology cannot change once documents have been ingested into it.
 
@@ -213,5 +209,6 @@ Send either the id of an ontology you can use, or a full ontology inline, as the
 
 ## 5. Known limits
 
+- Lists are stored as one text value with one item per line for now. They will become real lists later, with no action needed from you.
 - "Most recently saved" means the order documents were saved in, not the dates written inside them. Re-ingesting an old document makes its single values the current ones.
 - Rules that span several facts (for example "a lease has exactly one landlord") are not part of this version.
