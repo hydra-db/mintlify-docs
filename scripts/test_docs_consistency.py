@@ -388,6 +388,17 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("https://dashboard.hydradb.com/keys?tab=sessions", mcp)
         self.assertIn("A bare value behaves as `equals`", self.read("essentials/v2/metadata.mdx"))
 
+    def test_context_guide_declares_people_by_id(self):
+        # `main` added this section after the rewrite branched (#412); the limits come from the app's person key contract.
+        context = self.read("essentials/v2/context.mdx")
+        section = context[context.index("## Keep people who share a name apart"):]
+        self.assertIn('<span id="7-keep-people-who-share-a-name-apart"></span>', context)
+        self.assertIn('"entities": [{ "id": "contact_101", "name": "Daniel" }]', section)
+        self.assertIn('{ "additional_metadata": { "entities.id": "contact_101" } }', section)
+        self.assertIn("at most 50 people per source", section)
+        self.assertIn("### Key entities by your own ID", self.read("api-reference/v2/byog.mdx"))
+        self.assertIn("(/api-reference/v2/byog#key-entities-by-your-own-id)", section)
+
     def test_reference_rows_cover_shipped_request_and_status_fields(self):
         spec = json.loads(self.read("api-reference/v2/openapi.json"))
         schemas = spec["components"]["schemas"]
