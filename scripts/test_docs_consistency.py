@@ -277,7 +277,11 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("hydradb database create my-db", text)
         self.assertIn("### Deprecated aliases", text)
         self.assertIn("### Persistent configuration", text)
-        # Flags and output are those of the released hydradb-cli (v0.2.0).
+        # Flags and output are those of the released hydradb-cli (v0.2.3).
+        self.assertIn("releases/download/v0.2.3/hydradb_cli-0.2.3-py3-none-any.whl", text)
+        self.assertNotIn("0.2.0", text)
+        self.assertNotIn("before the subcommand", text)
+        self.assertIn("for a memory or knowledge text", text.split("| `--infer` / `--no-infer`", 1)[1].split("\n", 1)[0])
         self.assertEqual(2, text.count("| `--kind` |"))
         self.assertIn("| `--context` |", text)
         self.assertIn("memory only", text.split("| `--markdown`", 1)[1].split("\n", 1)[0])
@@ -285,7 +289,7 @@ class UnifiedNarrativeTest(unittest.TestCase):
             self.assertNotIn(unreleased, text)
 
     def test_context_defaults_match_the_released_clients(self):
-        # hydradb-cli 0.2.0 and @hydradb/mcp 1.11 store text as a memory by default;
+        # hydradb-cli 0.2.3 and @hydradb/mcp 1.11 store text as a memory by default;
         # neither has an auto selector. The API defaults to knowledge.
         context = self.read("essentials/v2/context.mdx")
         self.assertIn("store text as a memory by default", context)
