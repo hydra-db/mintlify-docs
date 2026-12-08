@@ -1,11 +1,11 @@
 """Run the examples in AGENTS.mdx and the v2 docs against the released SDKs and the OpenAPI spec.
 
-Python blocks, here and on every other v2 page, run through the real
-`hydradb-sdk` client. Only the HTTP layer is
-replaced: every request the SDK sends is checked against
+Python SDK blocks run through the real `hydradb-sdk` client. The raw-HTTP BYOG
+guide runs its documented client with mocked HTTP and Neo4j source fixtures.
+Every request is checked against
 api-reference/v2/openapi.json (the path and method exist, and every query
 parameter, JSON key, and form field is declared), and every canned response is
-checked against the operation's response schema before the SDK parses it. An
+checked against the operation's response schema before the example consumes it. An
 example that sends an unknown field, or reads one the public API does not
 return, fails here.
 
@@ -33,9 +33,11 @@ import httpx
 import hydra_db
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_cookbooks import (  # noqa: E402
-    APP_SOURCE_KEYS, DOCUMENT_METADATA_KEYS, KIND_FIELDS, KINDS, MEMORY_KEYS,
-)
+DOCUMENT_METADATA_KEYS = {"id", "metadata", "additional_metadata", "relations"}
+MEMORY_KEYS = {
+    "id", "title", "text", "user_assistant_pairs", "is_markdown", "infer",
+    "custom_instructions", "user_name", "metadata", "additional_metadata",
+}
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "AGENTS.mdx"
@@ -95,6 +97,12 @@ def resolve(schema):
     return schema
 
 
+# Documented fields the generated spec does not declare yet. The spec is synced
+# from the application and is never edited by hand, so a field whose release is
+# pending is listed here until the sync brings it in. Remove the entry then.
+PENDING_SPEC_FIELDS = set()
+
+
 def unknown_keys(value, schema, path=""):
     """List keys in value that the schema does not declare, recursively."""
     schema = resolve(schema)
@@ -109,7 +117,8 @@ def unknown_keys(value, schema, path=""):
     unknown = []
     for key, child in value.items():
         if key not in properties:
-            unknown.append(f"{path}.{key}")
+            if f"{path}.{key}" not in PENDING_SPEC_FIELDS:
+                unknown.append(f"{path}.{key}")
         else:
             unknown += unknown_keys(child, properties[key], f"{path}.{key}")
     return unknown
@@ -163,6 +172,10 @@ def section(page, tag):
     return "\n".join(re.findall(rf"<{tag}>(.*?)</{tag}>", page.read_text(), re.S))
 
 
+def documented_field_names(source):
+    return re.findall(r'(?:^\| |<td>\s*)<Field name="([^"]+)"', source, re.M)
+
+
 def success_example(page):
     """The first 2xx JSON body in a page's <ResponseExample>, with its status code."""
     method, template = binding(page)
@@ -206,8 +219,10 @@ class FakeHydraDB:
         if key == ("GET", "/databases/status"):
             return 200, envelope({"database": query["database"][0],
                                   "infra": {"ready_for_ingestion": True}})
+        if key == ("GET", "/databases/{database}/metadata-schema"):
+            return 200, envelope({"database": "acme_corp", "fields": []})
         if key == ("POST", "/context/ingest"):
-            items = json.loads(body.get("memories") or body.get("app_knowledge")
+            items = json.loads(body.get("memories")
                                or body.get("document_metadata") or "[{}]")
             return 202, envelope({"success": True, "results": [
                 {"id": item.get("id", f"source_{n}"), "status": "queued"}
@@ -225,14 +240,39 @@ class FakeHydraDB:
                             "chunk_content": "text", "source_title": "title",
                             "relevancy_score": 0.9}],
             })
+        if key == ("POST", "/byog/query"):
+            cypher = body["query"]
+            if " AS path" in cypher:
+                rows = [{"path": {"nodes": [{"name": "Alice"}, {"name": "Bob"}], "edges": []}}]
+            elif re.search(r"\bRETURN p(?:\s|$)", cypher):
+                rows = [{"p": {"id": 1, "labels": ["Person"], "name": "Alice", "role": "owner"}}]
+            elif " AS a" in cypher:
+                rows = [{"a": "Alice", "b": "Bob", "since": 2020}]
+            elif " AS people" in cypher:
+                rows = [{"people": 2}]
+            elif " AS name" in cypher:
+                rows = [{"name": "Alice", "role": "owner"}]
+            else:
+                self.test.assertRegex(cypher.lstrip(), r"^(CREATE|UNWIND)\b")
+                rows = []
+            return 200, envelope(rows)
         if key == ("POST", "/feedback"):
             return 200, envelope({"feedback_id": "fb_1"})
         if key == ("POST", "/connectors"):
             return 201, {"connector_id": "conn_1", "provider": body.get("provider"), "status": "active"}
+        if key == ("GET", "/connectors/providers"):
+            if query.get("id"):
+                return 200, {"provider": query["id"][0], "connector_type": query["id"][0],
+                             "indexed_object_types": [], "searchable_fields": [], "filterable_fields": []}
+            return 200, {"providers": []}
         if key == ("GET", "/connectors/{id}/discover"):
-            return 200, {"resources": [{"id": "C1", "resource_type": "channel", "name": "general"}]}
+            return 200, {"provider": "slack", "resources": [{"id": "C1", "resource_type": "channel", "name": "general"}]}
         if key == ("POST", "/connectors/{id}/configure"):
-            return 200, {}
+            return 200, {"connector_id": "conn_1"}
+        if key == ("PATCH", "/connectors/{id}"):
+            return 200, {"connector_id": "conn_1"}
+        if key == ("PATCH", "/connectors/{id}/resources/{resource_id}"):
+            return 200, {"connector_id": "conn_1", "resource_id": "C1", **body}
         if key == ("GET", "/connectors/{id}/status"):
             return 200, {"connector_id": "conn_1", "status": "active"}
         if key == ("GET", "/context/inspect"):
@@ -256,13 +296,8 @@ class FakeHydraDB:
             test.assertEqual(1, ("text" in item) + ("user_assistant_pairs" in item), where)
         for item in json.loads(body.get("document_metadata") or "[]"):
             test.assertLessEqual(set(item), DOCUMENT_METADATA_KEYS, where)
-        for item in json.loads(body.get("app_knowledge") or "[]"):
-            test.assertEqual("knowledge", body["type"], where)
-            test.assertLessEqual(set(item), APP_SOURCE_KEYS, where)
-            test.assertIn(item.get("kind"), KINDS, where)
-            fields = item.get("fields", {})
-            test.assertEqual(item["kind"], fields.get("kind"), where)
-            test.assertLessEqual(set(fields) - {"kind"}, KIND_FIELDS[item["kind"]], f"{where}: {item.get('id')}")
+        # App content comes through connectors; examples must not hand-write it.
+        test.assertNotIn("app_knowledge", body, where)
 
     def handle(self, request):
         try:
@@ -328,30 +363,53 @@ def fake_openai():
     return module
 
 
+def fake_requests(fake):
+    module = types.ModuleType("requests")
+
+    def post(url, *, headers, json):
+        response = fake.handle(httpx.Request("POST", url, headers=headers, json=json))
+        return NS(ok=response.is_success, status_code=response.status_code, json=response.json)
+
+    module.post = post
+    return module
+
+
+def fake_neo4j():
+    module = types.ModuleType("neo4j")
+    session = mock.MagicMock()
+    session.__enter__.return_value = session
+    session.run.side_effect = [
+        [{"p": {"ext_id": "u1", "name": "Alice"}}, {"p": {"ext_id": "u2", "name": "Bob"}}],
+        NS(data=lambda: [{"src": "u1", "dst": "u2", "props": {"since": 2020}}]),
+    ]
+    module.GraphDatabase = NS(driver=lambda *args, **kwargs: NS(session=lambda: session))
+    return module
+
+
+from test_docs_consistency import hidden_pages  # noqa: E402
+
+HIDDEN_PAGES = hidden_pages()
 V2_PAGES = [GUIDE] + sorted(
     page
     for folder in ("get-started/v2", "essentials/v2", "api-reference/v2", "plugins")
     for page in (ROOT / folder).rglob("*.mdx")
+    if page not in HIDDEN_PAGES
 )
 
 
 class PythonExamples(unittest.TestCase):
-    """Run every Python example in the v2 docs through the real SDK."""
+    """Run Python examples through the real SDK or their documented raw client."""
 
     # Placeholders an example may use without defining them.
     AMBIENT = {
         "expected_answer": "30 days", "connector_id": "conn_1", "secret": "whsec_test",
         "raw_body": b"{}", "signature": "sha256=00", "eval_set": [],
     }
-    # Pages whose examples need a third-party package or a helper defined in
-    # prose. The plugin pages are skipped too: they call agent frameworks.
-    SKIP = {
-        "essentials/v2/bring-your-own-graph.mdx": "raw HTTP client built on requests and neo4j",
-    }
     OPTIONAL_MODULES = {"fastapi", "flask", "requests", "neo4j"}
 
     def run_page(self, page, fake, make_client):
         namespace = {"__name__": "__main__", **self.AMBIENT}
+        raw_modules = {"requests": fake_requests(fake), "neo4j": fake_neo4j()} if page == ROOT / "api-reference/v2/byog.mdx" else {}
         ran = 0
         bound = binding(page)
         request_example = section(page, "RequestExample") if bound else ""
@@ -368,7 +426,7 @@ class PythonExamples(unittest.TestCase):
             if in_request_example and documented:
                 fake.examples = {route: documented for route in (bound, SAME_ROUTE.get(bound)) if route}
             fake.app_knowledge_acl = app_knowledge_acl_example(page, source)
-            with self.subTest(example=f"{page.relative_to(ROOT)}:{line}"):
+            with self.subTest(example=f"{page.relative_to(ROOT)}:{line}"), mock.patch.dict(sys.modules, raw_modules):
                 try:
                     exec(compile(textwrap.dedent(source), f"{page.name}:{line}", "exec"), namespace)
                 except ModuleNotFoundError as error:
@@ -429,7 +487,7 @@ class PythonExamples(unittest.TestCase):
             try:
                 for page in V2_PAGES:
                     relative = str(page.relative_to(ROOT))
-                    if relative not in self.SKIP and not relative.startswith("plugins/"):
+                    if not relative.startswith("plugins/"):
                         ran += self.run_page(page, fake, sync_client)
             finally:
                 os.chdir(previous)
@@ -451,7 +509,7 @@ class PythonExamples(unittest.TestCase):
 class TypeScriptExamples(unittest.TestCase):
     """Type-check every TypeScript example in the v2 docs against @hydradb/sdk."""
 
-    PAGES = V2_PAGES + sorted((ROOT / "cookbooks/v2").glob("*.mdx"))
+    PAGES = V2_PAGES
     # Names an example may use without declaring: each is set up in an earlier
     # block on the same page, or is a placeholder the reader supplies.
     AMBIENT = {
@@ -545,7 +603,7 @@ class EndpointPages(unittest.TestCase):
             known = request_fields(op) | {p["name"] for p in op.get("parameters", [])}
             text = page.read_text()
             request_part = text.split("<ResponseExample>")[0] + text.split("</ResponseExample>")[-1]
-            for name in re.findall(r'^\| <Field name="([^"]+)"', request_part, re.M):
+            for name in documented_field_names(request_part):
                 checked += 1
                 self.assertFalse({name} & INTERNAL_REQUEST, f"{page.name}: internal field {name}")
                 if "." not in name and name in known:
@@ -559,6 +617,11 @@ class EndpointPages(unittest.TestCase):
 
 class JsonAndCurlExamples(unittest.TestCase):
     REFERENCE = [page for page in V2_PAGES if "plugins" not in page.parts]
+
+    def test_pending_fields_are_still_missing_from_the_spec(self):
+        """An entry must leave PENDING_SPEC_FIELDS as soon as the spec declares it."""
+        declared = {f".{name}" for schema in SCHEMAS.values() for name in schema.get("properties", {})}
+        self.assertEqual(set(), PENDING_SPEC_FIELDS & declared)
 
     def test_json_blocks_parse_and_use_public_fields(self):
         count = 0
@@ -642,7 +705,7 @@ class JsonAndCurlExamples(unittest.TestCase):
         self.assertGreaterEqual(calls, 80)
 
     def test_status_values_are_the_documented_ones(self):
-        pages = V2_PAGES + sorted((ROOT / "cookbooks/v2").glob("*.mdx")) + sorted((ROOT / "snippets").glob("*.mdx"))
+        pages = V2_PAGES + sorted((ROOT / "snippets").glob("*.mdx"))
         used = {}
         for page in pages:
             for line in page.read_text().split("\n"):

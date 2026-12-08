@@ -1,5 +1,5 @@
 ---
-title: "HydraDB Agent Integration Guide"
+title: "Complete Agent Integration Guide"
 description: "The one page an AI coding agent reads before writing a HydraDB v2 integration: rules, API contracts, and runnable examples."
 ---
 
@@ -9,7 +9,7 @@ This is the complete, maintained agent guide. Continue with the sections below; 
 
 1. **`POST /databases`** (`client.databases.create()`): Create an isolated database. Creation is asynchronous.
 2. **`GET /databases/status`** (`client.databases.status()`): Poll until `infra.ready_for_ingestion` is true before you ingest or query.
-3. **`POST /context/ingest`** (`client.context.ingest()`): Ingest files, app sources, or memories with `type="knowledge"` or `type="memory"`. Indexing is asynchronous.
+3. **`POST /context/ingest`** (`client.context.ingest()`): Ingest files or memories with `type="knowledge"` or `type="memory"`. Indexing is asynchronous.
 4. **`GET /context/status`** (`client.context.status()`): Poll by `ids` until `indexing_status` is `completed` before you query. `graph_creation` means the source is becoming searchable while its graph builds, but a query sent the moment it appears can still miss the source. `errored` means indexing failed: read `error_code` and `error_message`. Details in [7. Context status and lifecycle](#7-context-status-and-lifecycle).
 5. **`POST /query`** (`client.query()`): Retrieve chunks with `type: "knowledge"`, `"memory"`, or `"all"`.
 6. **`POST /feedback`** (`client.feedback.submit()`): Tell us when a query did not give you what you needed, and once the task is done, how the context held up. See [Sending feedback](#sending-feedback).
@@ -197,7 +197,7 @@ Scoping rules are in [Do not mix scopes accidentally](#do-not-mix-scopes-acciden
 
 ### Knowledge
 
-Knowledge is the documents, app sources, and facts your AI reasons over: PDFs, Markdown, CSVs, Slack threads, Notion pages, Gmail threads, tickets, webpages, and so on. Ingest and query it with `type: "knowledge"`.
+Knowledge is the documents and facts your AI reasons over: PDFs, Markdown, and CSVs you upload, plus Slack threads, Notion pages, Gmail threads, tickets, and other content from your apps. Ingest and query it with `type: "knowledge"`.
 
 - It can be private: restrict sources with `acl` (see [Access control](#access-control)).
 - Mutability is explicit: re-ingest with the same ID and `upsert: true`, edit metadata in place with `PATCH /context/{id}/metadata`, or delete.
@@ -220,9 +220,9 @@ HydraDB builds a graph of entity/relation triplets from ingested content. When `
 
 Graph context augments the result; it does not replace `chunks`.
 
-### Forceful relations
+### Explicit relations
 
-Forceful relations are links you declare between sources at ingest:
+Explicit relations are links you declare between sources at ingest:
 
 ```json
 {
@@ -235,18 +235,39 @@ Forceful relations are links you declare between sources at ingest:
 
 - Use `ids`.
 - Declare `relations` on `document_metadata[]` items. They link knowledge sources; memory items do not take `relations`.
-- A query pulls the related chunks into `additional_context` only in `mode: "thinking"` with `query_forceful_relations: true` (the default).
+- A query pulls the related chunks into `data.additional_graph_context` only in `mode: "thinking"` with `query_explicit_relations: true` (the default). The legacy response alias `data.additional_context` contains the same map.
 
 ### Access control
 
 A source's `acl` lists who may retrieve it; a query's `acl` says who is asking. The query-side rule is in [Send `acl` on user queries](#send-acl-on-user-queries).
 
-- Set `acl` on `app_knowledge[]` items at ingest, or on any existing source with `PATCH /context/{id}/metadata`, where it replaces the stored list. A file upload cannot carry `acl`; send a private record as an `app_knowledge` item with `acl`, never as a file with a later `PATCH`.
+- Set `acl` on any existing source with `PATCH /context/{id}/metadata`, where it replaces the stored list.
+
 - Principals: an email (`grace@acme.com`), `domain:acme.com`, `group:<provider>:<id>`, or `__public__`.
 - On a query, the caller's email also matches its `domain:` principal and `__public__` automatically. Group membership is never derived from an email; send `group:` principals yourself.
 - A source with no `acl` is unrestricted.
 
 Example: a source with `"acl": ["grace@acme.com"]` comes back for a query with `"acl": ["grace@acme.com"]` and stays hidden from `"acl": ["bob@acme.com"]`. A source with `"acl": ["domain:acme.com"]` comes back for both.
+
+### Bring Your Own Graph (BYOG)
+
+To build and query your own graph in Cypher, for example when migrating from Neo4j or another Cypher-compatible store, use the `/byog` endpoints instead of `/context/ingest`:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /byog/databases` | Create a database; ready immediately. Returns `409` if the name exists |
+| `POST /byog/query` | Run Cypher against one `collection`, with user data in `params` |
+| `GET /byog/collections` | List a database's graph collections |
+| `DELETE /byog/collections` | Drop one collection |
+| `DELETE /byog/databases` | Drop a database |
+
+- Each collection is an isolated graph, created on first write. Reading one that does not exist yet returns zero rows.
+- Pass user data through `params`, never by building it into the query string.
+- Procedure calls (`CALL db.*`, `CALL apoc.*`) and `LOAD CSV` are not supported.
+- Limits: 256 KiB request body (`413`), 8 s for reads and 30 s for writes (`400` on timeout). Rows beyond the result-set cap are silently dropped, so paginate large reads.
+- Agents can run the same Cypher through the HydraDB MCP graph tools: `hydradb_graph_query`, `hydradb_graph_collections`, and `hydradb_graph_admin`.
+
+Full guide: `https://docs.hydradb.com/api-reference/v2/byog`.
 
 ---
 
@@ -540,84 +561,6 @@ with open("policy.pdf", "rb") as f:
 | `additional_metadata` | free-form fields for this file (max 1 KiB compact JSON) |
 | `relations` | relations you declare to other sources, e.g. `{ "ids": [...] }` |
 
-### Knowledge from app sources
-
-When you already extracted the text from Slack, Gmail, Jira, Linear, Zendesk, Notion, Confluence, Salesforce, webpages, and so on, upload it as an in-memory `.txt` file in `documents`. Put the record's details in its `document_metadata` item.
-
-```ts
-const text = `Pricing discussion - Slack #product
-
-alice (2025-01-15 12:30 UTC): We agreed on three tiers: Starter, Pro, and Enterprise.
-`;
-
-await client.context.ingest({
-  type: "knowledge",
-  database: "acme_corp",
-  documents: [
-    {
-      filename: "slack-pricing-discussion.txt",
-      contentType: "text/plain",
-      data: Buffer.from(text, "utf-8"),
-    },
-  ],
-  documentMetadata: JSON.stringify([
-    {
-      id: "slack_C123_1715012345_000100",
-      additional_metadata: {
-        provider: "slack",
-        channel: "product",
-        workspace: "acme",
-        slack_ts: "1715012345.000100",
-        url: "https://slack.com/archives/C123/p1715012345000100",
-      },
-      relations: {
-        ids: ["slack_thread_root_001"],
-      },
-    },
-  ]),
-});
-```
-
-Where each part of the app record goes:
-
-| Part of the record | Where to send it |
-|---|---|
-| stable ID / upsert key | `id` |
-| title, author, body | the text of the file; the filename becomes the source title |
-| values for top-level `metadata_filters`, such as project or region | `metadata` (declare the keys in the database's metadata schema first; an undeclared key returns `400`) |
-| channel, workspace, provider, provider IDs, URL, status, assignee, timestamps | `additional_metadata` (free-form; filter on it with `metadata_filters.additional_metadata`) |
-| thread, parent/child, linked issue | `relations.ids` |
-| who may retrieve it | not on a file upload: send a private record as an `app_knowledge` item with `acl` (below) |
-
-At minimum provide a stable `id`.
-
-A record that only some users may retrieve must carry its `acl` in the ingest request. A file upload cannot, and a later `PATCH` leaves the record open to every query until it succeeds. Send the record as an `app_knowledge` item with `acl` instead (`fields.kind` must equal `kind`). The record is hidden only from queries that send the caller's `acl` (see [Send `acl` on user queries](#send-acl-on-user-queries)); a query without `acl` is not filtered:
-
-```ts
-// app_knowledge with acl: atomic ACL at ingest
-await client.context.ingest({
-  type: "knowledge",
-  database: "acme_corp",
-  appKnowledge: JSON.stringify([
-    {
-      id: "slack_C02_1716300000_000200",
-      title: "Salary bands - Slack #people-leads",
-      kind: "message",
-      provider: "slack",
-      external_id: "1716300000.000200",
-      fields: {
-        kind: "message",
-        body: "The 2027 salary bands are final.",
-        author: "grace",
-        created_at: "2026-05-21T10:00:00Z",
-      },
-      additional_metadata: { channel: "people-leads" },
-      acl: ["grace@acme.com"],
-    },
-  ]),
-});
-```
-
 ### Memories
 
 Use `type="memory"` and a JSON-stringified `memories` array.
@@ -652,8 +595,7 @@ Memory item fields:
 | `text` | raw text or Markdown; required unless `user_assistant_pairs` provided |
 | `user_assistant_pairs` | dialogue pairs `{ user, assistant }`; useful for implied preferences |
 | `is_markdown` | preserve Markdown structure during chunking |
-| `infer` | `true`: the input is raw signal and HydraDB extracts the durable preference or fact. `false`: the memory is already structured and is stored verbatim |
-| `custom_instructions` | guide inference when `infer: true` |
+| `infer` | defaults to `false` when omitted: the memory is stored verbatim. Send `true` to have HydraDB extract the durable preference or fact |
 | `user_name` | helps inference |
 | `metadata` | schema-aligned fields, as an object (do not stringify it again inside `memories`). `tenant_metadata` is not read on memory items. |
 | `additional_metadata` | free-form fields; keep as objects |
@@ -731,7 +673,7 @@ Headers: `X-HydraDB-Delivery-ID`, `X-HydraDB-Event`, and `X-HydraDB-Signature` w
 
 Signature scheme:
 
-```
+```text
 X-HydraDB-Signature: sha256=<lowercase hex digest>
 
 digest = HMAC-SHA256(key = signing_secret, message = raw request body bytes)
@@ -765,21 +707,21 @@ Rules:
 |---|---|---|
 | `database` | string | required |
 | `collection` | string/null | the collection the context was saved in; default collection if omitted |
-| `collections` | list of collection IDs | query several collections at once; every listed collection must exist |
+| `collections` | list of collection IDs, or an object of weights | query up to 100 collections at once; every listed collection must exist. Send weights, such as `{"user_alex": 2, "company_docs": 1}`, to rank one collection over another |
 | `query` | string | required |
-| `type` | `knowledge`, `memory`, `all` | store selector for knowledge, memories, or both |
+| `type` | `knowledge`, `memory`, `all` | defaults to `knowledge`; send `memory` for memories only, or `all` to search both |
 | `acl` | list of principals | who is asking; see [Send `acl` on user queries](#send-acl-on-user-queries) |
 | `query_by` | `hybrid`, `text` | default `hybrid` (semantic + BM25); `text` is BM25 keyword/phrase search |
 | `operator` | `or`, `and`, `phrase` | only for `query_by: "text"` |
-| `mode` | `fast`, `thinking`, `auto` | applies to hybrid; omitted means `auto`, which picks fast or thinking per query (thinking when unsure). `fast` is low latency. `thinking` adds query expansion, reranking, richer graph traversal, and forceful-relation expansion; it improves quality but adds latency |
+| `mode` | `fast`, `thinking`, `auto` | applies to hybrid; omitted means `auto`, which picks fast or thinking per query (thinking when unsure). `fast` is low latency. `thinking` adds query expansion, reranking, richer graph traversal, and explicit-relation expansion; it improves quality but adds latency |
 | `max_results` | integer/null | default 10; max 250 |
 | `alpha` | `0.0` to `1.0`, or `auto` | hybrid weight; `1.0` semantic, `0.0` BM25 |
 | `recency_bias` | `0.0` to `1.0` | boost newer content; omitted means `0.4`, send `0` to disable |
-| `graph_context` | boolean | default true; include graph slice; `false` only takes effect in fast mode, thinking always includes it |
-| `query_forceful_relations` | boolean | only effective in `thinking` mode |
-| `additional_context` | string | short factual hint; not a hard filter |
+| `graph_context` | boolean | default true; include graph slice; `false` leaves it out in every mode |
+| `query_explicit_relations` | boolean | default true; returns explicitly related chunks in `data.additional_graph_context`; only effective in `thinking` mode |
+| `additional_graph_context` | string | short factual hint that sharpens retrieval; not a hard filter |
 | `metadata_filters` | object | deterministic filters before/around ranking |
-| `query_apps` | boolean | app-aware retrieval lane for app sources; still searches the full selected knowledge scope; defaults to `true` on `/query`, send `false` to disable |
+| `query_apps` | boolean | app-aware retrieval lane for messages, threads, and linked records from your apps; still searches the full selected knowledge scope; defaults to `true` on `/query`, send `false` to disable |
 
 `type: "all"` reads both stores from the same scope. When shared knowledge lives in its own collection, send `collections: ["<shared>", "<user>"]`.
 
@@ -793,7 +735,7 @@ Rules:
 | User preferences only | `type: "memory"`, include `collection`, `query_by: "hybrid"` |
 | Exact keyword / phrase | `type: "knowledge"`, `query_by: "text"`, `operator: "phrase"` |
 | Recent operational updates | `query_by: "hybrid"`, `recency_bias: 0.6-0.8`, metadata filter to doc type/status |
-| App search | `type: "knowledge"`, `query_by: "hybrid"`, `mode: "thinking"`, `query_apps: true`; still searches non-app knowledge too |
+| App search | `type: "knowledge"`, `query_by: "hybrid"`, `mode: "thinking"`, `query_apps: true`; still searches uploaded files too |
 
 ### Query examples
 
@@ -880,11 +822,14 @@ The successful `data` object / SDK return is a `RetrievalResult`:
     "chunk_relations": [],
     "chunk_id_to_group_ids": {}
   },
-  "additional_context": {}
+  "additional_graph_context": {},
+  "llm_prompt": "..."
 }
 ```
 
 Each chunk's `id` is the ID of the source it came from, and `source_title` is that source's title: cite with these. The public result has no `sources` array.
+
+`llm_prompt` is the result rendered as Markdown for a model, with the ranked results numbered `[1]`, `[2]`, and so on.
 
 Use `chunks` as the primary LLM context. Preserve server order, which is the ranking; do not re-sort unless you have a deliberate reranking step.
 
@@ -892,11 +837,11 @@ Use `chunks` as the primary LLM context. Preserve server order, which is the ran
 
 ## 9. Turning query results into LLM prompts
 
-- Do not pass raw result JSON to the LLM if token budget matters. Use the SDK formatting helper to produce a compact context string: `build_string(result)` from `hydra_db.helpers` (Python) or `buildString(result)` from `@hydradb/sdk/helpers` (TypeScript).
+- Do not pass raw result JSON to the LLM if token budget matters. Use the SDK formatting helper to produce a compact context string: `build_string(result)` from `hydra_db.helpers` (Python) or `buildString(result)` from `@hydradb/sdk/helpers` (TypeScript). Both return `data.llm_prompt`, which numbers the ranked results `[1]`, `[2]`, and so on; ask the model to cite by those numbers.
 - Include a grounding instruction: answer only from the provided context, and say when the context is insufficient.
 - Start with `max_results: 10`; reduce it for tight context windows.
 - Use graph context only when it helps the question.
-- Use `additional_context` to attach forcefully related chunks by `chunk_uuid` / `extra_context_ids`.
+- Use `data.additional_graph_context` to attach explicitly related chunks by `chunk_uuid` / `extra_context_ids`. It is a response map, separate from the request's `additional_graph_context` string hint. The legacy `data.additional_context` response alias contains the same map.
 - For personalized answers, `type: "all"` is simplest: one result set already merges knowledge and memories.
 
 Python:
@@ -1000,7 +945,14 @@ Field options:
 | `data_type` | friendly names like `string`, `integer`, `float`, `boolean`, or backend types like `VARCHAR`, `INT*`, `JSON` |
 | `enable_dense_embedding` | semantically embed `VARCHAR` field |
 | `enable_sparse_embedding` | BM25 index `VARCHAR` field |
-| `max_length` | max string length |
+| `max_length` | max string length; default `1024`, maximum `65535`, and it cannot be raised after the field is created |
+
+Schema limits:
+
+- Up to 32 fields and 6 embedding flags per database. Embedding flags are valid only on `VARCHAR` fields.
+- Field names are unique, case-insensitively.
+- `ARRAY` is not a supported `data_type` and is rejected with `400`. For a multi-value field, store the values as one comma-joined `VARCHAR` and filter for a member with `contains`.
+- Values must match their declared type, and undeclared `metadata` keys are rejected on ingest.
 
 ### Where metadata belongs
 
@@ -1015,6 +967,7 @@ Rules:
 
 - Plan hot filter fields before the first ingest. `PATCH /databases/{database}/metadata-schema` can add fields later, but cannot rename, retype, or reflag existing ones, and rejects `enable_dense_embedding` / `enable_sparse_embedding` (declare those at database creation). Changing an existing field definition requires a new database and re-ingestion.
 - Top-level `metadata_filters` keys must be declared in the metadata schema. They support `equals`, `contains`, and `contains_any`. Range and fuzzy matching belong in the query or a downstream reranker.
+- Inside `metadata_filters.additional_metadata`, use bare values or arrays, not operators. An operator there, or a misspelled operator anywhere, does not error: it returns `200` with no results.
 - To change metadata on an indexed source, call `PATCH /context/{id}/metadata` (merges keys), or re-ingest with the same `id` and `upsert: true`.
 - Do not rename metadata keys without re-ingesting the affected sources.
 
@@ -1183,14 +1136,14 @@ try {
 
 ---
 
-<a id="13-cookbook-patterns"></a>
+<span id="13-cookbook-patterns"></span>
 
 ## 13. Common integration patterns
 
 Most integrations follow the same architecture:
 
 1. Create a database with a metadata schema for hot filters.
-2. Ingest shared knowledge and app sources with stable IDs.
+2. Upload shared knowledge with stable IDs.
 3. Ingest user and session memories with `collection`.
 4. Poll status or use webhooks.
 5. Query with `type: "knowledge"`, `"memory"`, or `"all"`.
@@ -1211,9 +1164,12 @@ Section 1, critical rules:
 - [ ] Splitting a company brain into many collections instead of one collection with `metadata_filters` and `acl`.
 - [ ] Querying on behalf of a user without `acl`, which returns everything in scope.
 
+
 Sections 2 to 7, ingestion and lifecycle:
 
 - [ ] Uploading a file with an unsupported extension, such as source code, and polling an ID that was rejected with `E1002`.
+
+
 - [ ] Querying right after database creation without polling readiness.
 - [ ] Querying right after ingestion without polling `context.status` or using webhooks.
 - [ ] Treating `processing` or `queued` context as searchable.
@@ -1226,7 +1182,8 @@ Sections 8 to 10, query and metadata:
 
 - [ ] Using undeclared `metadata` keys in `metadata_filters`.
 - [ ] Using `operator` without `query_by: "text"`.
-- [ ] Expecting `query_forceful_relations` to work in `mode: "fast"`.
+- [ ] Expecting `query_explicit_relations` to work in `mode: "fast"`.
+- [ ] Putting operators inside `metadata_filters.additional_metadata`, or misspelling an operator, which silently returns no results.
 - [ ] Setting `graph_context: false` and expecting graph fields.
 - [ ] Reading `data.sources`, which the public result does not return; cite from each chunk's `id` and `source_title`.
 - [ ] Re-sorting chunks before prompting without a deliberate reranker.
@@ -1250,7 +1207,7 @@ Every method is on the client: `client.<method>` in both SDKs. Return shapes are
 | Databases | `databases.collections()` | `databases.collections()` | `GET /databases/collections` | List active collections |
 | Databases | `databases.delete_collection()` | `databases.deleteCollection()` | `DELETE /databases/collections` | Delete a collection |
 | Databases | `databases.delete()` | `databases.delete()` | `DELETE /databases` | Delete a database and all its data |
-| Context | `context.ingest()` | `context.ingest()` | `POST /context/ingest` | Ingest files, app sources, or memories |
+| Context | `context.ingest()` | `context.ingest()` | `POST /context/ingest` | Ingest files or memories |
 | Context | `context.status()` | `context.status()` | `GET /context/status` | Check indexing status |
 | Context | `context.list()` | `context.list()` | `POST /context/list` | Browse knowledge or memories |
 | Context | `context.inspect()` | `context.inspect()` | `GET /context/inspect` | Original content or a presigned URL |
@@ -1317,52 +1274,6 @@ curl -s -X POST 'https://api.hydradb.com/query' \
   -H "Content-Type: application/json" \
   -d "{\"database\":\"${DATABASE}\",\"collection\":\"${COLLECTION}\",\"query\":\"How should I answer Alex?\",\"type\":\"memory\",\"query_by\":\"hybrid\",\"mode\":\"thinking\"}" \
   | jq '.data.chunks'
-```
-
-### 15.2 Raw HTTP: ingest app-source knowledge
-
-The raw HTTP form of [Knowledge from app sources](#knowledge-from-app-sources). The text is piped in as a file; `document_metadata` must be a JSON string in multipart form data.
-
-```bash
-printf 'Pricing discussion - Slack #product\n\nalice (2025-01-15 12:30 UTC): We agreed on three tiers: Starter at $29, Pro at $79, Enterprise at $199.\n' | \
-curl -s -X POST 'https://api.hydradb.com/context/ingest' \
-  -H "Authorization: Bearer $HYDRADB_API_KEY" \
-  -H "API-Version: 2" \
-  -F "type=knowledge" \
-  -F "database=acme_corp" \
-  -F "documents=@-;filename=slack-pricing-discussion.txt;type=text/plain" \
-  -F 'document_metadata=[
-    {
-      "id": "slack_C123_1715012345_000100",
-      "additional_metadata": {
-        "provider": "slack",
-        "channel": "product",
-        "workspace": "acme",
-        "slack_ts": "1715012345.000100",
-        "url": "https://slack.com/archives/C123/p1715012345000100"
-      },
-      "relations": {
-        "ids": ["slack_thread_root_001"]
-      }
-    }
-  ]'
-```
-
-Query it:
-
-```bash
-curl -s -X POST 'https://api.hydradb.com/query' \
-  -H "Authorization: Bearer $HYDRADB_API_KEY" \
-  -H "API-Version: 2" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "database": "acme_corp",
-    "query": "What pricing tiers did product agree on?",
-    "type": "knowledge",
-    "query_by": "hybrid",
-    "mode": "thinking",
-    "graph_context": true
-  }' | jq '.data.chunks'
 ```
 
 ---
