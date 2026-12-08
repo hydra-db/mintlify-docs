@@ -388,6 +388,26 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("https://dashboard.hydradb.com/keys?tab=sessions", mcp)
         self.assertIn("A bare value behaves as `equals`", self.read("essentials/v2/metadata.mdx"))
 
+    def test_private_record_stores_its_acl_in_the_ingest_request(self):
+        # A file cannot carry an acl, and the released SDKs (hydradb-sdk 2.1.8, @hydradb/sdk 2.1.9)
+        # no longer send app_knowledge. A `context` item is the published way to store an acl at ingest.
+        spec = json.loads(self.read("api-reference/v2/openapi.json"))
+        item = spec["components"]["schemas"]["memories.IngestItem"]["properties"]
+        for name in ("context_id", "title", "text", "enrich", "acl"):
+            self.assertIn(name, item)
+        form = spec["paths"]["/context/ingest"]["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]
+        self.assertIn("context", form["properties"])
+        context = self.read("essentials/v2/context.mdx")
+        self.assertIn("see [Send a private record](#send-a-private-record)", context)
+        section = context[context.index("### Send a private record"):context.index("## Wait for indexing")]
+        for language in ("python Python SDK", "typescript TypeScript SDK", "bash cURL"):
+            block = section[section.index("```" + language):]
+            self.assertIn('acl', block[:block.index("```", 3)])
+        # On a split database the item is a memory, so a query without `type` does not search it.
+        self.assertIn('query it with `type: "memory"` or `type: "all"`', section)
+        self.assertIn("only to a query that sends the caller in its own `acl`", section)
+        self.assertIn("(/essentials/v2/context#send-a-private-record)", self.read("api-reference/v2/endpoint/ingest-context.mdx"))
+
     def test_context_guide_declares_people_by_id(self):
         # `main` added this section after the rewrite branched (#412); the limits come from the app's person key contract.
         context = self.read("essentials/v2/context.mdx")
