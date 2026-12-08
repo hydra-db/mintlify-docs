@@ -229,7 +229,7 @@ class UnifiedNarrativeTest(unittest.TestCase):
         guide = self.read("AGENTS.mdx")
         memories = guide.split("### Memories")[-1].split("## 7.", 1)[0]
         self.assertNotIn("custom_instructions", memories)
-        self.assertIn("`custom_instructions` on the connector", guide)
+        self.assertNotIn("custom_instructions", guide)
         self.assertIn("custom_instructions", self.read("essentials/v2/connectors.mdx"))
 
     def test_query_names_and_defaults_match_the_canonical_contract(self):
@@ -317,9 +317,11 @@ class UnifiedNarrativeTest(unittest.TestCase):
         # The self-hosting example must not tell readers to claim HydraDB's hostname.
         self.assertIn("ALLOWED_HOSTS=mcp.example.com", text)
         self.assertNotIn("ALLOWED_HOSTS=mcp.hydradb.com", text)
-        for variable in ("HYDRADB_MCP_GRAPH_TOOLS", "HYDRADB_MCP_CONNECTOR_TOOLS", "HYDRADB_MCP_DATABASE_TOOLS",
+        for variable in ("HYDRADB_MCP_GRAPH_TOOLS", "HYDRADB_MCP_DATABASE_TOOLS",
                          "HYDRADB_MCP_LEGACY_TOOLS", "HYDRADB_TELEMETRY", "POSTHOG_PROJECT_TOKEN", "POSTHOG_HOST"):
             self.assertIn(f"| `{variable}` |", text)
+        # The server also reads HYDRADB_MCP_CONNECTOR_TOOLS; connectors are not in the public docs.
+        self.assertNotIn("HYDRADB_MCP_CONNECTOR_TOOLS", text)
         self.assertIn("`DO_NOT_TRACK=1`", text)
 
     def test_reference_pages_state_what_production_does(self):
@@ -387,6 +389,35 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("the error says the outcome is unknown", mcp)
         self.assertIn("https://dashboard.hydradb.com/keys?tab=sessions", mcp)
         self.assertIn("A bare value behaves as `equals`", self.read("essentials/v2/metadata.mdx"))
+
+    def test_connectors_stay_out_of_the_public_pages(self):
+        # `main` hid connectors in #398. Their pages stay reachable by URL; no public page names or links them.
+        groups = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                if node.get("group") in {"Connectors", "Connector catalog"}:
+                    groups.append((node["group"], node.get("hidden")))
+                node = list(node.values())
+            if isinstance(node, list):
+                for item in node:
+                    walk(item)
+
+        walk(json.loads(self.read("docs.json"))["navigation"])
+        self.assertEqual({("Connectors", True), ("Connector catalog", True)}, set(groups))
+        self.assertRegex(self.read("essentials/v2/connectors.mdx"), r"\A---\n(?:[^-].*\n)*hidden: true\n")
+        offenders = []
+        for path in live_files("*.mdx"):
+            relative = str(path.relative_to(ROOT))
+            public = "/v2/" in relative or relative == "AGENTS.mdx" or relative.startswith("plugins/")
+            if not public or "connector" in relative:
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+                # Claude's own settings menu is named Connectors.
+                if re.search("connector", line, re.I) and "Add custom connector" not in line:
+                    offenders.append(f"{relative}:{number}")
+        self.assertEqual([], offenders)
+        self.assertNotIn("connector", self.read("llms.txt").lower())
 
     def test_private_record_stores_its_acl_in_the_ingest_request(self):
         # A file cannot carry an acl, and the released SDKs (hydradb-sdk 2.1.8, @hydradb/sdk 2.1.9)

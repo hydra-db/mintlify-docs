@@ -46,7 +46,7 @@ Raw HTTP responses are wrapped:
 
 - Read the payload from `data`, never from the top level. This applies to `/databases`, `/context/*`, `/query`, `/feedback`, and the webhook management endpoints (`/webhooks/indexing*`).
 - The SDKs do not unwrap it: they return the full envelope object, so read `response.data` (for example `response.data.infra`, `response.data.statuses`, `response.data.results`). On failure they raise a typed exception instead of returning an envelope with `error` set.
-- Exceptions: connector endpoints (`/connectors*`) and `PATCH /databases/{database}/metadata-schema` return their success body directly, without the envelope. In the SDKs that is every `connectors.*` method, `list_providers()`, and `update_metadata_schema()`. Their errors still use the envelope.
+- `PATCH /databases/{database}/metadata-schema` (`update_metadata_schema()` in Python) returns its success body directly. Its errors use the envelope.
 - Log `meta.request_id` for failed requests.
 - Treat `meta` as an open object: ignore keys you do not recognize.
 - `meta` carries an optional `deprecation` list (with a `Deprecation: true` response header) when a request uses a legacy tenants route (any path under /tenants) or a deprecated field (`tenant_id`/`sub_tenant_id`, or `sub_tenant_ids` on `/query`). It is a non-breaking nudge: the status code is unchanged. Every entry has `deprecated`, `message`, and `deprecated_since`. `deprecated_field` and `preferred_field` are **optional**: the `sub_tenant_ids` notice on `/query` carries them, the `tenant_id`/`sub_tenant_id` notice does not. Read `message` for the migration, and do not key logic off the two optional fields. To avoid the notice, use the `/databases` routes and the `database`/`collection`/`collections` fields.
@@ -66,7 +66,7 @@ Schema fields, placement, and filter operators are in [10. Metadata guide](#10-m
 ### Do not mix scopes accidentally
 
 - `database` (formerly `tenant_id`) is the hard isolation boundary.
-- `collection` (formerly `sub_tenant_id`) is an optional group inside a database. Use separate collections only for context that must never meet in one query, such as each user's memories. Otherwise (for example, a company brain) keep all knowledge and connectors in one collection and isolate results with `metadata_filters` and `acl`. Patterns are in [Databases and collections](#databases-and-collections).
+- `collection` (formerly `sub_tenant_id`) is an optional group inside a database. Use separate collections only for context that must never meet in one query, such as each user's memories. Otherwise (for example, a company brain) keep all shared knowledge in one collection and isolate results with `metadata_filters` and `acl`. Patterns are in [Databases and collections](#databases-and-collections).
 - Use the same `collection` on writes, status checks, and reads. Context written under one collection does not appear in a query that names another.
 
 ### Send `acl` on user queries
@@ -74,9 +74,7 @@ Schema fields, placement, and filter operators are in [10. Metadata guide](#10-m
 - If your application answers on behalf of signed-in users, send the caller's identity as `acl` on every `POST /query`, for example `"acl": ["grace@acme.com"]`.
 - A query with no `acl`, `[]`, or `["*"]` is not filtered: it returns everything in scope, including sources restricted to other people.
 - Derive `acl` from your authenticated session, never from client input. See [Access control](#access-control).
-- Do not turn on a connector's `enforce_acl` for an application that serves many users through one API key. With `enforce_acl` on, HydraDB ignores the request's `acl` for that connector's content and uses the email of whoever created the API key, so every user sees what the key's creator may see. Leave it off and send `acl` yourself.
-- Under `enforce_acl`, the identity comes from authentication: an API key or pasted-key MCP uses the key creator's email, and MCP OAuth and the dashboard use the signed-in user. A request `acl` still scopes content from non-enforced connectors.
-- If you send `acl` and an enforced connector ignores it, a successful response includes one `meta.warnings` entry with code `acl_ignored_by_connector_enforcement`. Treat it as a signal that your `acl` did not apply to that content.
+- If a source enforces access for the authenticated caller, an API key uses its creator's identity for that source. A shared API key cannot represent different authenticated users.
 
 ### Sending feedback
 
@@ -190,7 +188,7 @@ Scoping rules are in [Do not mix scopes accidentally](#do-not-mix-scopes-acciden
 
 | Use case | Pattern |
 |---|---|
-| Company brain | one `database`, one collection for all documents and connectors; isolate with `metadata_filters` and `acl` |
+| Company brain | one `database`, one collection for all shared knowledge; isolate with `metadata_filters` and `acl` |
 | B2B SaaS | one `database` per customer; one collection for that customer's knowledge; isolate teams with `metadata_filters` and `acl` |
 | B2C app | one `database`; shared knowledge in one collection; `collection = user_id` for each user's memories |
 | Environment isolation | separate `database`s for prod/staging |
@@ -198,7 +196,7 @@ Scoping rules are in [Do not mix scopes accidentally](#do-not-mix-scopes-acciden
 
 ### Knowledge
 
-Knowledge is the documents and facts your AI reasons over: PDFs, Markdown, and CSVs you upload, plus Slack threads, Notion pages, Gmail threads, tickets, and other content that [connectors](#connectors) sync from your apps. Ingest and query it with `type: "knowledge"`.
+Knowledge is the documents and facts your AI reasons over: PDFs, Markdown, and CSVs you upload, plus Slack threads, Notion pages, Gmail threads, tickets, and other content from your apps. Ingest and query it with `type: "knowledge"`.
 
 - It can be private: restrict sources with `acl` (see [Access control](#access-control)).
 - Mutability is explicit: re-ingest with the same ID and `upsert: true`, edit metadata in place with `PATCH /context/{id}/metadata`, or delete.
@@ -243,71 +241,12 @@ Explicit relations are links you declare between sources at ingest:
 A source's `acl` lists who may retrieve it; a query's `acl` says who is asking. The query-side rule is in [Send `acl` on user queries](#send-acl-on-user-queries).
 
 - Set `acl` on any existing source with `PATCH /context/{id}/metadata`, where it replaces the stored list.
-- Connectors copy permissions from Slack, Google Drive, GitHub, Confluence, Jira, and other providers on every sync.
+
 - Principals: an email (`grace@acme.com`), `domain:acme.com`, `group:<provider>:<id>`, or `__public__`.
 - On a query, the caller's email also matches its `domain:` principal and `__public__` automatically. Group membership is never derived from an email; send `group:` principals yourself.
 - A source with no `acl` is unrestricted.
 
 Example: a source with `"acl": ["grace@acme.com"]` comes back for a query with `"acl": ["grace@acme.com"]` and stays hidden from `"acl": ["bob@acme.com"]`. A source with `"acl": ["domain:acme.com"]` comes back for both.
-
-### Connectors
-
-Connectors sync context from 70+ apps, including Slack, Gmail, Google Drive, Notion, Jira, Confluence, GitHub, Linear, HubSpot, and Zendesk, into a database on a schedule, with no ingestion code. Indexing is permission-aware: for providers with `acl_supported: true`, each synced source carries the provider's own access rules. App content reaches HydraDB through connectors; `GET /connectors/providers` lists the catalog.
-
-Setup is four calls, made once:
-
-1. `GET /connectors/providers?id={provider}`: read `credential_schema`, the credentials it needs.
-2. `POST /connectors`: store the credentials, with `database` and `collection`.
-3. `GET /connectors/{id}/discover`: list the channels, repositories, or pages the credentials reach.
-4. `POST /connectors/{id}/configure`: choose resources; the first sync starts right away.
-
-Then poll `GET /connectors/{id}/status` until `lifecycle` is `active`, and query as usual. Syncs repeat every `sync_interval_seconds` (one hour by default).
-
-```python
-connector = client.connectors.create(
-    provider="slack",
-    database="acme_corp",
-    collection="company_docs",
-    provider_account_scope="T12345ACME",
-    credentials={"access_token": "xoxp-..."},
-)
-found = client.connectors.discover(connector.connector_id)
-client.connectors.configure(
-    connector.connector_id,
-    resources=[
-        {"resource_id": r.id, "resource_type": r.resource_type, "name": r.name}
-        for r in found.resources
-    ],
-)
-status = client.connectors.status(connector.connector_id)
-```
-
-```ts
-const connector = await client.connectors.create({
-  provider: "slack",
-  database: "acme_corp",
-  collection: "company_docs",
-  providerAccountScope: "T12345ACME",
-  credentials: { access_token: "xoxp-..." },
-});
-const id = connector.connectorId!;
-const found = await client.connectors.discover({ id });
-await client.connectors.configure({
-  id,
-  resources: (found.resources ?? []).map((r) => ({
-    resourceId: r.id!,
-    resourceType: r.resourceType,
-    name: r.name,
-  })),
-});
-const status = await client.connectors.status({ id });
-```
-
-Rules:
-
-- To change one resource, use `PATCH /connectors/{id}/resources/{resource_id}`. `POST /connectors/{id}/resources` adds new resources only: on an existing resource it returns `409` and changes nothing.
-- Every synced source carries `connector_id` and `provider` in `metadata`, and `connector_id` and `resource_id` in `additional_metadata`; filter on them to scope a query.
-- `custom_instructions` on the connector or one resource tells HydraDB how to read its documents, from the next sync on.
 
 ### Bring Your Own Graph (BYOG)
 
@@ -781,7 +720,7 @@ Rules:
 | `query_explicit_relations` | boolean | default true; returns explicitly related chunks in `data.additional_graph_context`; only effective in `thinking` mode |
 | `additional_graph_context` | string | short factual hint that sharpens retrieval; not a hard filter |
 | `metadata_filters` | object | deterministic filters before/around ranking |
-| `query_apps` | boolean | app-aware retrieval lane for content synced by connectors; still searches the full selected knowledge scope; defaults to `true` on `/query`, send `false` to disable |
+| `query_apps` | boolean | app-aware retrieval lane for messages, threads, and linked records from your apps; still searches the full selected knowledge scope; defaults to `true` on `/query`, send `false` to disable |
 
 `type: "all"` reads both stores from the same scope. When shared knowledge lives in its own collection, send `collections: ["<shared>", "<user>"]`.
 
@@ -1203,7 +1142,7 @@ try {
 Most integrations follow the same architecture:
 
 1. Create a database with a metadata schema for hot filters.
-2. Upload shared knowledge with stable IDs, and connect apps with connectors.
+2. Upload shared knowledge with stable IDs.
 3. Ingest user and session memories with `collection`.
 4. Poll status or use webhooks.
 5. Query with `type: "knowledge"`, `"memory"`, or `"all"`.
@@ -1223,13 +1162,13 @@ Section 1, critical rules:
 - [ ] Writing with one `collection` and reading with another, or omitting `collection` for user memories.
 - [ ] Splitting a company brain into many collections instead of one collection with `metadata_filters` and `acl`.
 - [ ] Querying on behalf of a user without `acl`, which returns everything in scope.
-- [ ] Turning on a connector's `enforce_acl` behind one shared API key, which runs every query as the key's creator.
+
 
 Sections 2 to 7, ingestion and lifecycle:
 
 - [ ] Uploading a file with an unsupported extension, such as source code, and polling an ID that was rejected with `E1002`.
-- [ ] Writing your own ingestion for an app instead of using a connector.
-- [ ] Editing an existing connector resource with `POST /connectors/{id}/resources`, which returns `409` and changes nothing.
+
+
 - [ ] Querying right after database creation without polling readiness.
 - [ ] Querying right after ingestion without polling `context.status` or using webhooks.
 - [ ] Treating `processing` or `queued` context as searchable.
@@ -1277,22 +1216,6 @@ Every method is on the client: `client.<method>` in both SDKs. Return shapes are
 | Context | `context.delete()` | `context.delete()` | `DELETE /context` | Delete sources or memories |
 | Query | `query()` | `query()` | `POST /query` | Query knowledge, memories, or both |
 | Query | `feedback.submit()` | `feedback.submit()` | `POST /feedback` | Report how a query performed |
-| Connectors | `list_providers()` | `listProviders()` | `GET /connectors/providers` | Provider catalog, or one provider's credentials |
-| Connectors | `connectors.create()` | `connectors.create()` | `POST /connectors` | Store credentials for one account |
-| Connectors | `connectors.discover()` | `connectors.discover()` | `GET /connectors/{id}/discover` | Resources the credentials reach |
-| Connectors | `connectors.configure()` | `connectors.configure()` | `POST /connectors/{id}/configure` | Choose resources and start syncing |
-| Connectors | `connectors.status()` | `connectors.status()` | `GET /connectors/{id}/status` | Connector and per-resource health |
-| Connectors | `connectors.list()` | `connectors.list()` | `GET /connectors` | List connectors |
-| Connectors | `connectors.get()` | `connectors.get()` | `GET /connectors/{id}` | One connector's settings |
-| Connectors | `connectors.list_resources()` | `connectors.listResources()` | `GET /connectors/{id}/resources` | Configured resources |
-| Connectors | `connectors.sync()` | `connectors.sync()` | `POST /connectors/{id}/sync` | Sync now |
-| Connectors | `connectors.pause()` | `connectors.pause()` | `POST /connectors/{id}/pause` | Stop scheduled syncs |
-| Connectors | `connectors.resume()` | `connectors.resume()` | `POST /connectors/{id}/resume` | Restart scheduled syncs |
-| Connectors | `connectors.update()` | `connectors.update()` | `PATCH /connectors/{id}` | Instructions, sync interval, or credentials |
-| Connectors | `connectors.update_resource_acl()` | `connectors.updateResourceAcl()` | `PATCH /connectors/{id}/resources/{resource_id}` | One resource's instructions or `acl` |
-| Connectors | `connectors.create_resource()` | `connectors.createResource()` | `POST /connectors/{id}/resources` | Add a new resource; returns `409` if it already exists |
-| Connectors | `connectors.delete_resource()` | `connectors.deleteResource()` | `DELETE /connectors/{id}/resources/{resource_id}` | Stop syncing one resource |
-| Connectors | `connectors.delete()` | `connectors.delete()` | `DELETE /connectors/{id}` | Remove a connector |
 | Webhooks | `webhooks.register()` | `webhooks.register()` | `POST /webhooks/indexing` | Register or replace the webhook |
 | Webhooks | `webhooks.get()` | `webhooks.get()` | `GET /webhooks/indexing` | Current registration |
 | Webhooks | `webhooks.test()` | `webhooks.test()` | `POST /webhooks/indexing/test` | Send a test delivery |

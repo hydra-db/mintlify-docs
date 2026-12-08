@@ -171,7 +171,7 @@ def navigation(by_group):
             break
     indent = text[text.rindex("\n", 0, start) + 1:start]
     entry = {
-        "group": NAVIGATION_GROUP, "public": True,
+        "group": NAVIGATION_GROUP, "hidden": True, "public": True,
         "pages": [str(INDEX.relative_to(ROOT).with_suffix(""))] + [
             {"group": title, "pages": [f"essentials/v2/connectors/{slug(provider['provider'])}" for provider in members]}
             for title, members in by_group.items()
