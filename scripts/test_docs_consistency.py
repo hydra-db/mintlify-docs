@@ -325,11 +325,12 @@ class UnifiedNarrativeTest(unittest.TestCase):
         # The self-hosting example must not tell readers to claim HydraDB's hostname.
         self.assertIn("ALLOWED_HOSTS=mcp.example.com", text)
         self.assertNotIn("ALLOWED_HOSTS=mcp.hydradb.com", text)
-        for variable in ("HYDRADB_MCP_GRAPH_TOOLS", "HYDRADB_MCP_DATABASE_TOOLS",
+        # HYDRADB_MCP_CONNECTOR_TOOLS stays: the released server lists the connector tools unless it is 0.
+        for variable in ("HYDRADB_MCP_GRAPH_TOOLS", "HYDRADB_MCP_DATABASE_TOOLS", "HYDRADB_MCP_CONNECTOR_TOOLS",
                          "HYDRADB_MCP_LEGACY_TOOLS", "HYDRADB_TELEMETRY", "POSTHOG_PROJECT_TOKEN", "POSTHOG_HOST"):
             self.assertIn(f"| `{variable}` |", text)
-        # The server also reads HYDRADB_MCP_CONNECTOR_TOOLS; connectors are not in the public docs.
-        self.assertNotIn("HYDRADB_MCP_CONNECTOR_TOOLS", text)
+        # The hosted server has analytics on (prod sets POSTHOG_PROJECT_TOKEN), so the page says so.
+        self.assertIn("**Hosted server:** `mcp.hydradb.com` sends this event for every tool call", text)
         self.assertIn("`DO_NOT_TRACK=1`", text)
 
     def test_reference_pages_state_what_production_does(self):
@@ -421,8 +422,10 @@ class UnifiedNarrativeTest(unittest.TestCase):
             if not public or "connector" in relative:
                 continue
             for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
-                # Claude's own settings menu is named Connectors.
-                if re.search("connector", line, re.I) and "Add custom connector" not in line:
+                # Claude's own settings menu is named Connectors, and the MCP server
+                # registers its connector tools unless this variable turns them off.
+                if re.search("connector", line, re.I) and "Add custom connector" not in line \
+                        and "`HYDRADB_MCP_CONNECTOR_TOOLS`" not in line:
                     offenders.append(f"{relative}:{number}")
         self.assertEqual([], offenders)
         self.assertNotIn("connector", self.read("llms.txt").lower())
@@ -442,6 +445,7 @@ class UnifiedNarrativeTest(unittest.TestCase):
         for language in ("python Python SDK", "typescript TypeScript SDK", "bash cURL"):
             block = section[section.index("```" + language):]
             self.assertIn('acl', block[:block.index("```", 3)])
+            self.assertIn('company_docs', block[:block.index("```", 3)])
         # On a split database the item is a memory, so a query without `type` does not search it.
         self.assertIn('query it with `type: "memory"` or `type: "all"`', section)
         self.assertIn("only to a query that sends the caller in its own `acl`", section)
