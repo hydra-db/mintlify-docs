@@ -281,6 +281,10 @@ class UnifiedNarrativeTest(unittest.TestCase):
         self.assertIn("releases/download/v0.2.3/hydradb_cli-0.2.3-py3-none-any.whl", text)
         self.assertNotIn("0.2.0", text)
         self.assertNotIn("before the subcommand", text)
+        for command in ("hydradb update ID", "hydradb subgraph SOURCE_ID", "hydradb feedback REQUEST_ID",
+                        "hydradb database delete-collection COLLECTION", "hydradb graph query CYPHER"):
+            self.assertIn(f"| `{command}` |", text)
+        self.assertIn("For knowledge text only", text.split("| `--acl` |", 1)[1].split("\n", 1)[0])
         self.assertIn("for a memory or knowledge text", text.split("| `--infer` / `--no-infer`", 1)[1].split("\n", 1)[0])
         self.assertEqual(2, text.count("| `--kind` |"))
         self.assertIn("| `--context` |", text)

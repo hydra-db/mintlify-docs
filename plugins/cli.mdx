@@ -96,9 +96,12 @@ Every command that reads or writes context takes `--database` to choose the data
 | `hydradb ingest` | Ingest a memory, knowledge text, or one or more knowledge files |
 | `hydradb list` | List ingested sources: knowledge by default, memories with `--kind memory` |
 | `hydradb inspect SOURCE_ID` | Fetch a source's content by ID |
+| `hydradb update ID` | Change who can retrieve a source, or merge into its additional metadata |
 | `hydradb delete IDS...` | Delete memories or knowledge sources by ID |
 | `hydradb relations SOURCE_ID` | Explore context graph relations for a source |
+| `hydradb subgraph SOURCE_ID` | Everything connected to one source: its thread, replies, parents, children, and links |
 | `hydradb verify IDS...` | Check per-source indexing status |
+| `hydradb feedback REQUEST_ID` | Report whether a query's results were useful |
 
 #### Ingesting
 
@@ -128,6 +131,7 @@ cat notes.txt | hydradb ingest --database my-db
 | `--user-name` | User name (for memory only) |
 | `--markdown` | Treat text as Markdown (for memory only) |
 | `--upsert` / `--no-upsert` | Update existing sources with the same `source_id` (default on) |
+| `--acl` | A principal allowed to retrieve the item, repeatable. For knowledge text only; see [Access control](#access-control) |
 
 <Note>
   `--text`, `--title`, `--source-id`, `--user-name`, `--markdown` and `--no-infer` do not
@@ -158,6 +162,8 @@ hydradb query "PostgreSQL migration" --operator and --database my-db
 | `--recency-bias` | Preference for newer content (`0.0` to `1.0`). Omitted means the API default, `0.4`. Pass `0` to turn it off |
 | `--graph-context` / `--no-graph-context` | Include context graph relations. On by default |
 | `--context` | A factual string hint to guide retrieval, not a filter |
+| `--title` | Exact source title to search inside, repeatable |
+| `--acl` | A principal to answer as, repeatable. Omit to search everything the key can reach |
 
 #### Inspecting
 
@@ -175,7 +181,27 @@ hydradb verify 39e8872d-1c4a-4f0b-9c1e-7d2a5b8e4f10 --database my-db
 hydradb delete 39e8872d-1c4a-4f0b-9c1e-7d2a5b8e4f10 --kind knowledge --database my-db --yes
 ```
 
-`list` accepts `--kind`, `--page` and `--page-size` (1 to 100), and lists knowledge unless you pass `--kind memory`. `inspect` accepts `--mode content` (default), `url`, or `both`. `delete` defaults to `--kind knowledge`, so pass `--kind memory` to remove a memory.
+`list` accepts `--kind`, `--page` and `--page-size` (1 to 100), and lists knowledge unless you pass `--kind memory`. `inspect` accepts `--mode content` (default), `url`, or `both`. `delete` defaults to `--kind knowledge`, so pass `--kind memory` to remove a memory. `subgraph` accepts `--depth` (1 to 10) and `--max-sources`.
+
+#### Access control
+
+```bash
+# Restrict a source to one person and one group
+hydradb update 39e8872d-1c4a-4f0b-9c1e-7d2a5b8e4f10 --acl grace@acme.com --acl 'group:google:eng@acme.com' --database my-db
+
+# Query as one person
+hydradb query "What are the 2027 salary bands?" --acl grace@acme.com --database my-db
+```
+
+`update` takes one of `--acl`, `--private` (an empty list), or `--public` (every caller), and replaces the source's whole access list. `--additional-metadata` merges a JSON object into its additional metadata. `list`, `inspect`, `relations` and `subgraph` take `--acl` the same way `query` does. [Query on behalf of a user](/essentials/v2/query#6-query-on-behalf-of-a-user) explains how an `acl` is applied.
+
+#### Sending feedback
+
+```bash
+hydradb feedback 9d13aef4-02f4-4e73-8c62-4c2601d04f9d --rating negative --feedback "Missed the key rotation runbook" --database my-db
+```
+
+`query` prints a `request_id`; pass it to `feedback`. Send at least one of `--feedback`, `--ground-truth-answer`, or `--ground-truth-source-id` (repeatable). `--rating` is `positive`, `negative`, or `neutral`.
 
 ### Database management
 
@@ -185,9 +211,29 @@ hydradb delete 39e8872d-1c4a-4f0b-9c1e-7d2a5b8e4f10 --kind knowledge --database 
 | `hydradb database list` | List all databases for the authenticated user |
 | `hydradb database collections [DATABASE]` | List collections within a database |
 | `hydradb database stats [DATABASE]` | Row-count statistics |
-| `hydradb database readiness [DATABASE]` | Whether the database is provisioned and ready for ingestion |
+| `hydradb database readiness [DATABASE]` | Whether the database is provisioned and ready for ingestion. `--wait` polls until it is, up to `--timeout` seconds (default `300`) |
 | `hydradb database monitor [DATABASE]` | Stats and readiness combined |
+| `hydradb database delete-collection COLLECTION` | Delete one collection and all its context (irreversible). The database is kept |
 | `hydradb database delete DATABASE` | Delete a database and all its context (irreversible)<br /><br />Add flag --yes to skip confirmation |
+
+### Graph
+
+Run Cypher against graph collections you own. [Bring Your Own Graph](/api-reference/v2/byog) covers the supported Cypher.
+
+```bash
+hydradb graph query 'MATCH (p:Person) WHERE p.name = $name RETURN p' --param name=Alice --database crm --collection contacts
+```
+
+| Command | Description |
+|---|---|
+| `hydradb graph query CYPHER` | Run a Cypher query. Pass values with `--param key=value` or `--params-json` |
+| `hydradb graph collections` | List the graph collections in a graph database |
+| `hydradb graph load FILE` | Load rows from a JSON file as nodes, with `--label` and `--key` |
+| `hydradb graph database create DATABASE` | Create a graph database |
+| `hydradb graph database delete DATABASE` | Delete a graph database and every collection in it (irreversible) |
+| `hydradb graph collection delete COLLECTION` | Delete one graph collection (irreversible) |
+
+`--collection` falls back to `HYDRADB_GRAPH_COLLECTION`, then to `default`.
 
 ### Authentication and configuration
 
@@ -229,5 +275,5 @@ find ./docs -name "*.md" -exec hydradb ingest --database my-db {} +
 ```
 
 `query` returns `chunks`, each with `chunk_content`, `source_title` and
-`relevancy_score`. `list` returns `sources` for knowledge and `user_memories` for
+`relevancy_score`, plus the `request_id` that `hydradb feedback` takes. `list` returns `sources` for knowledge and `user_memories` for
 memories.
