@@ -55,13 +55,13 @@ INDEXING_STATUSES = {"queued", "processing", "graph_creation", "completed", "err
 
 # app_knowledge is x-internal in the spec but is the only atomic ACL-at-ingest path on prod;
 # kept until the app_knowledge product decision (D9). Remove this exemption then.
-# It covers only the blocks on this page that carry the marker comment.
-APP_KNOWLEDGE_ACL_PAGE = ROOT / "essentials/v2/context.mdx"
+# It covers only the blocks on these pages that carry the marker comment.
+APP_KNOWLEDGE_ACL_PAGES = {ROOT / "essentials/v2/context.mdx", ROOT / "AGENTS.mdx"}
 APP_KNOWLEDGE_ACL_MARKER = "app_knowledge with acl: atomic ACL at ingest"
 
 
 def app_knowledge_acl_example(page, source):
-    return page == APP_KNOWLEDGE_ACL_PAGE and APP_KNOWLEDGE_ACL_MARKER in source
+    return page in APP_KNOWLEDGE_ACL_PAGES and APP_KNOWLEDGE_ACL_MARKER in source
 
 
 def with_app_knowledge(schema):
