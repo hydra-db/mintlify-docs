@@ -1,0 +1,313 @@
+---
+title: "Ontologies"
+description: "Describe the things, links and questions that matter in your documents, so HydraDB builds a knowledge graph to that shape and searches it."
+---
+
+<Note>
+**Early access.** Ontologies, the endpoints on this page and the agentic search they power are available to organizations enabled for ontologies. Other organizations get `403`. Contact support to have your organization enabled.
+</Note>
+
+An **ontology** is a short JSON description of what your documents are about: the kinds of things in them, the links between those things, and the routes through them that answer your questions. Every collection of an enabled organization has one: yours, or HydraDB's `generic` ontology. HydraDB uses it in two places:
+
+- **When it builds the knowledge graph** from your documents, memories and connected apps, it writes only the kinds of things and links your ontology declares.
+- **When it searches**, it uses the same ontology to look things up in that graph.
+
+For example, a property team that stores commercial leases might say: "our documents are about parties and leases; a party can be the tenant of a lease; a lease has a start date and a yearly rent". After ingesting a lease, the graph holds a `PARTY` node for the tenant, a `LEASE` node, and a `TENANT_OF` link between them, and every one of those facts points back to the exact sentence it came from.
+
+## 1. How HydraDB uses your ontology
+
+```mermaid
+flowchart LR
+    subgraph Build["Building the graph"]
+      D["Documents, memories,<br/>connected apps"] --> R["Extraction agent reads<br/>each document whole"]
+      R --> C["Checked against your ontology:<br/>declared types only, exact quotes"]
+      C --> G[("Knowledge graph<br/>facts with quotes and dates")]
+    end
+    subgraph Search["Searching"]
+      Q["Your query"] --> A["Search agent<br/>searches passages,<br/>queries the graph, checks candidates"]
+      A --> E["Evidence: passages by document,<br/>facts with quotes, coverage note"]
+    end
+    G --> A
+```
+
+### Building the graph
+
+An extraction agent (a language model that works in steps and calls tools) reads each document's full text in order, not the small search chunks. A document up to about 64,000 tokens is read in one piece; a larger one is read in consecutive parts, and later parts are linked to what earlier parts found. Documents are grouped into batches, so a new document usually reaches the graph within a few minutes of being indexed.
+
+For each fact it finds, the agent must copy the exact words from the document that state it. HydraDB then checks every fact against your ontology before saving it:
+
+- Only declared entity types, relationship types and properties are written. Anything else is dropped.
+- Every fact keeps its quote and the position of that quote in the document. A fact stated by several documents keeps each of them.
+- Two mentions become one entity when they have the same type and the same name.
+- Every entity is linked to the documents that mention it, so "which documents mention X" is one step in the graph.
+
+**Facts change over time.** Before saving a fact, the agent looks up what the graph already holds about the entity. A newer statement replaces an older one by the **date it applies from** (the date the text gives, else the document's date), not by the order documents were saved. The older fact is kept as history, not deleted. Your `temporal_evolution_guidelines` tell the agent what counts as a replacement in your domain. Relative dates such as "last month" are stored as the resolved date. Deleting the document that stated the newer fact brings the older one back.
+
+**Memories** go through the same extraction with the collection's ontology. Each memory is read with its speaker and date, so "I moved to Lisbon last month" becomes a dated fact about the right person. If you declare people by your own id when you ingest, each declared person is one entity, even when two people share a name.
+
+**Connected apps** (Slack, Jira, Confluence, Notion and others) get two things: the app's own structure (who wrote or acted on an item, its comments, attachments and links to other items) recorded exactly from the app's metadata, and the same extraction of the item's text as an upload. See [Built-in types](#built-in-types).
+
+### Searching
+
+For an enabled organization, a `POST /query` that names no `mode` runs **agentic search** when it can serve the request (one collection, an API key, hybrid matching). You can also ask for it with `"mode": "agentic"`, and set `"effort"` to `low`, `medium` (default) or `high` for a larger budget. A request that names `fast` or `thinking` keeps that mode.
+
+A search agent answers the query in a few steps. It starts with a hybrid search on your query as written. A direct question of fact, such as "what is the rent of lease L-2041?", is usually answered from one graph query. For harder questions the agent can:
+
+- run more searches (recent passages are favoured when you send `recency_bias`, which is on by default);
+- find exact phrases inside one document;
+- write a read-only graph query, which HydraDB checks against your ontology before running it;
+- follow links in the graph from entities it has already found;
+- check a yes-or-no condition against each candidate in a list, up to 40 at a time.
+
+It returns **evidence, not an answer**: passages grouped by document, the graph facts it relied on (each with its quote), the results of its graph queries, and a note on how complete the result is. Your own model writes the answer from that evidence. The result is marked incomplete when HydraDB cannot vouch for it, for example when a graph query's condition uses `OR` or `NOT` and could not be checked exactly, a list was cut at its limit, or a candidate could not be settled. Graph facts are current facts unless the question asks about the past. Every passage and fact respects the same access rules as the rest of your query (`acl` and filters).
+
+With `type: "all"`, documents and memories are searched together in one pass.
+
+## 2. The default: the generic ontology
+
+A collection created without an ontology uses `generic` (id `ont_lib_generic`). It describes the same graph HydraDB builds without ontologies:
+
+- **12 entity types:** `PERSON`, `ORGANIZATION`, `PROJECT`, `PRODUCT`, `ERROR_CODE`, `DOCUMENT`, `LOCATION`, `EVENT`, `TECHNOLOGY`, `CONCEPT`, `METRIC`, `ROLE`.
+- **82 relationship types**: 77 general ones, such as `EMPLOYED_BY`, `MANAGES`, `DEPENDS_ON` and `RELATED_TO`, and 5 personal ones memories need (`SIBLING_OF`, `FRIEND_OF`, `MENTOR_OF`, `EMERGENCY_CONTACT_OF`, `CARES_FOR`). Each can link any entity type to any other, and each keeps the sentence that states the link as its `description`. `RELATED_TO` is the catch-all for a link no other type fits.
+
+You do not need to write an ontology to use HydraDB. Write one when your domain has its own vocabulary and questions that the generic types cannot express, such as "which leases expire before 2028 and have a break clause". You can also start from `generic` and add to it (see [Start from another ontology](#start-from-another-ontology)).
+
+## 3. The schema at a glance
+
+An ontology is one JSON object with these fields:
+
+| Field | What it holds |
+|---|---|
+| `name` | Required. A short lowercase name, unique in your organization, such as `commercial-leases`. |
+| `purpose` | Required. One or two sentences: what the documents are, who reads them, what they need to know. Both agents read it first. |
+| `extends` | Optional. The id of another ontology to start from, such as `ont_lib_generic`. See [Start from another ontology](#start-from-another-ontology). |
+| `remove` | Optional, with `extends`. A list of names of the parent's elements to leave out, such as `["SPOUSE_OF"]`. |
+| `value_types` | Optional. Named formats for values, such as a money amount or a status word. |
+| `entities` | Required. The kinds of things, keyed by type name, such as `PARTY` and `LEASE`. |
+| `relationships` | Optional. The kinds of links, keyed by type name, such as `TENANT_OF`. |
+| `paths` | Optional. Named multi-step routes through the graph that are worth knowing about. |
+
+There is no version field: HydraDB numbers versions for you.
+
+### Entities
+
+Each entity type has:
+
+- `description` (required): what it is and where its scope ends, so the agent does not read it too liberally. Say what its name is.
+- `instructions` (optional): how to extract it.
+- `archetype`: `thing` (default), `event`, `concept` or `artifact`.
+- `properties`: its attributes.
+- `navigation` (optional): plain text that tells the search agent where to go from an entity of this type.
+
+Entity type names are written in UPPER_SNAKE_CASE (`PARTY`, `ERROR_CODE`).
+
+### Names and identity
+
+Every entity has a required `name`, built in. Never declare it under `properties`. Two mentions are the same entity when they have the same type and the same name, ignoring case and spacing: "Northwind Trading Ltd" and "northwind  trading ltd" are one `PARTY`, while a `PARTY` and a `LEASE` with the same name are always two entities. When a thing has no natural name, the extraction agent writes one, such as "Invoice 4471".
+
+### Properties
+
+A property has:
+
+- a `description` (required);
+- a `type` (required): `string`, `text`, `integer`, `float`, `boolean`, `date`, `datetime`, or one of your value types;
+- `many`, for a list of values;
+- `required`: the agent gives it whenever the text supports it (on a relationship's property, a link without it is refused);
+- `temporal_evolution_guidelines`: plain text that tells the extraction agent how the value changes over time.
+
+When a later statement gives a new value, HydraDB applies one fixed rule: a single value is replaced by the value with the newest date, and the old one is kept as history; a list gains the new values.
+
+### Relationships
+
+Each relationship type has:
+
+- `from` and `to`: the entity types it links. Leave either out to allow any type.
+- `cardinality`: `one_to_one`, `one_to_many`, `many_to_one` or `many_to_many` (default). With `one_to_one` or `many_to_one`, a new link from the same entity to another target ends the current one.
+- `properties` (optional): details of the link, such as a start date.
+- `description`: what the link means.
+- `symmetric`: direction carries no meaning.
+- `inverse_name`: how the link reads backwards.
+- `temporal_evolution_guidelines` (optional): when a new link of this type ends an existing one, such as "an assignment of the lease to a new tenant ends the old tenant's link".
+
+Relationship type names are written in UPPER_SNAKE_CASE.
+
+### Always on
+
+Three rules are not fields, because they always apply:
+
+- **Closed world:** only declared types are written to the graph.
+- **Every fact cites a quote** from the document it came from.
+- **History is kept:** a replaced fact stays in the graph as history.
+
+### Built-in types
+
+HydraDB adds some types to every collection's graph itself, from metadata rather than from text. The search agent can read them; the extraction agent never writes them:
+
+| Type | What it is |
+|---|---|
+| `Source` | One ingested document. Every collection has it. |
+| `MENTIONED_IN` | Links every extracted entity to each document that mentions it. Every collection has it. |
+| `Actor` | A person or account as a connected app knows it: author, assignee, sender, participant. |
+| `Comment`, `Attachment` | A comment on, or a file attached to, a connected-app item. |
+| `ACTED_ON`, `ALIAS_OF`, `HAS_COMMENT`, `AUTHORED_COMMENT`, `HAS_ATTACHMENT`, `RELATES_TO` | Who acted on an item and in what role, an app account's canonical person, comments and their authors, attachments, and links between items. |
+
+The connected-app types join your collection's ontology when its first connected-app item is processed.
+
+### Reserved names
+
+Your ontology cannot use these names (compared without case), because HydraDB writes them itself:
+
+- **Entity types:** `Source`, `Actor`, `Comment`, `Attachment`, `Entity`, `Chunk`, `FoldPromotion`, `OntologyGraphManifest`.
+- **Relationship types:** `MENTIONED_IN`, `ACTED_ON`, `HAS_COMMENT`, `AUTHORED_COMMENT`, `HAS_ATTACHMENT`, `RELATES_TO`, `RELATES`, `PRESENT_IN`, `HAS_CHUNK`, `BRIDGE`, `FORCEFUL_RELATION`, and `ALIAS_OF`. An ontology that extends `generic` keeps generic's `ALIAS_OF`, but cannot declare or replace it.
+- **Property names:** `id`, `graph_key`, `citations`, `sources`, `superseded_by`, `valid_from`, `valid_to`, `scope_edge`, and any name starting with `graph_`. Name such a property for what it holds instead, such as `lease_valid_from`.
+
+### A full example
+
+```json commercial-leases.json
+{
+  "name": "commercial-leases",
+  "purpose": "Signed commercial property leases. Asset managers need to know who rents what, for how much, and until when.",
+  "value_types": {
+    "Money": {
+      "base": "string",
+      "pattern": "^[A-Z]{3} [0-9]+(\\.[0-9]{2})?$"
+    }
+  },
+  "entities": {
+    "PARTY": {
+      "description": "A company or person that signs a lease, as landlord or tenant. Its name is the legal name in the parties clause.",
+      "archetype": "thing",
+      "navigation": "Follow TENANT_OF to the leases this party rents under."
+    },
+    "LEASE": {
+      "description": "One signed lease of one property. Its name is the lease reference, such as L-2041.",
+      "instructions": "Create one LEASE per signed agreement. An amendment updates its lease; it is not a new one.",
+      "archetype": "artifact",
+      "properties": {
+        "start_date": {
+          "description": "The date the term starts.",
+          "type": "date"
+        },
+        "annual_rent": {
+          "description": "The yearly rent before any rent-free period.",
+          "type": "Money",
+          "temporal_evolution_guidelines": "A rent review replaces the rent from the review date."
+        }
+      },
+      "navigation": "Follow TENANT_OF backwards to find who rents it."
+    }
+  },
+  "relationships": {
+    "TENANT_OF": {
+      "from": ["PARTY"],
+      "to": ["LEASE"],
+      "cardinality": "many_to_many",
+      "description": "The party rents the property under this lease.",
+      "inverse_name": "has tenant",
+      "temporal_evolution_guidelines": "An assignment of the lease to a new tenant ends the old tenant's TENANT_OF from the assignment date."
+    }
+  },
+  "paths": [
+    {
+      "name": "tenant_leases",
+      "pattern": "(p:PARTY)-[:TENANT_OF]->(l:LEASE)",
+      "description": "Every lease a party rents under."
+    }
+  ]
+}
+```
+
+A few notes on the example:
+
+- **`value_types`:** a value type is a base type plus an optional regular expression. A pattern also covers a fixed list of words, for example `"^(active|expired)$"`. Value type names are written in PascalCase.
+- **`paths`:** the search agent sees these as known routes through the graph. Each step must follow a declared relationship in its declared direction.
+
+### Start from another ontology
+
+Set `extends` to the id of another ontology, such as `ont_lib_generic` or one of your own. HydraDB copies the parent's newest version when your ontology is saved, so later changes to the parent do not reach yours. When your ontology declares an element with the same name as one in the parent, yours replaces the parent's whole element. List the names of parent elements you do not want under `remove`. Names are unique across entity types, relationship types, value types and paths, so each name in `remove` points at exactly one element; a name the parent does not have is an error.
+
+```json
+{
+  "name": "support-graph",
+  "purpose": "Support tickets and the incidents they report.",
+  "extends": "ont_lib_generic",
+  "remove": ["SPOUSE_OF", "HAS_HOBBY"],
+  "entities": {
+    "ERROR_CODE": {
+      "description": "An error code a product shows. Its name is the code as shown, such as E-4012.",
+      "archetype": "concept"
+    }
+  }
+}
+```
+
+### Validation
+
+HydraDB checks an ontology every time you save it.
+
+- **Errors** reject it with `400`, all of them at once. Examples: an unknown field, a name used twice (say, by a value type and an entity type), a missing `description` on an entity type or a property, an entity type not in UPPER_SNAKE_CASE, a reserved name, a relationship that names an undeclared entity type, a pattern that does not compile, or a path that walks a link the wrong way.
+- **Warnings** accept it but point at likely problems, such as a value type no property uses. They come back as `warnings`.
+
+Each finding has a `code`, the `path` of the field it is about (such as `entities.LEASE.properties.annual_rent.type`), and a message that ends with how to fix it.
+
+## 4. Endpoints
+
+Requests use the same authentication (an API key) and `API-Version: 2` header as every other endpoint, and the usual response envelope.
+
+| Endpoint | What it does |
+|---|---|
+| `POST /ontologies` | Create an ontology. HydraDB assigns its id (`ont_…`) and version `1`. |
+| `POST /ontologies/{id}` | Save the full definition as the next version of one of your ontologies. The `name` must stay the same. |
+| `GET /ontologies` | List the ontologies you can use, each at its newest version: HydraDB's library, then your own. |
+| `GET /ontologies/{id}` | Get one ontology in full. Add `?version=N` for an older version. |
+| `POST /databases/{database}/collections` | Create a collection with an ontology. |
+| `GET /databases/{database}/collections` | List a database's collections, each with its ontology. |
+
+### Create an ontology
+
+Send the ontology JSON, such as the [full example](#a-full-example) above, as the body of `POST /ontologies`. The response (`201`) carries `id`, `version`, the saved `definition` (with a parent you extend copied in and every default written out) and `warnings`.
+
+| Status | When |
+|---|---|
+| `400` | The ontology has errors. `data.errors` lists each one. |
+| `403` | Your organization is not enabled for ontologies. |
+| `404` | `extends` names an ontology that does not exist. |
+| `409` | Your organization already has an ontology with this name, or the name is one of HydraDB's library ontologies. To change an ontology, save a new version with `POST /ontologies/{id}`. |
+
+`GET /ontologies` returns a list of `id`, `name`, `version`, `purpose` and, for your own ontologies, `created_at`. Library ontologies have ids that start with `ont_lib_` and cannot be versioned; extend them instead.
+
+### Create a collection with an ontology
+
+Send one of three bodies to `POST /databases/{database}/collections`:
+
+| Body | The collection uses |
+|---|---|
+| `{"name": "leases"}` | `generic` |
+| `{"name": "leases", "ontology_id": "ont_…"}` | The newest version of that ontology |
+| `{"name": "leases", "ontology": { … }}` | A full ontology sent inline. It is saved as one of your organization's ontologies first, named `leases-ontology` (or `leases-ontology-2`, `-3` and so on if that name is taken). |
+
+The response (`201`) carries `name`, `ontology_id` and `version`.
+
+- The collection keeps its own copy of the ontology version it was created with. Saving a new version of the ontology later does not change existing collections.
+- A collection's ontology cannot change once it holds documents.
+- A collection created without this endpoint, by its first upload, uses `generic`, and is listed with it.
+
+| Status | When |
+|---|---|
+| `400` | Both `ontology_id` and `ontology` were sent, the name is not valid, or the inline ontology has errors. |
+| `403` | Your organization is not enabled for ontologies. |
+| `404` | The database does not exist, or no ontology has that id. |
+| `409` | The collection already exists or already holds documents, it is being deleted, or another request is creating it right now (retry in a few seconds). |
+| `412` | Error code `TURBOLAY_TRANSITION_REQUIRED`: your organization's graph is not yet on the graph engine ontologies need. Contact support. |
+
+### List collections with their ontologies
+
+`GET /databases/{database}/collections` returns `collections` and, in the same order, `collection_ontologies`: each collection's `name`, `ontology_id` and `version`.
+
+## 5. Known limits
+
+- Lists are stored as one text value with one item per line for now. They will become real lists later, with no action needed from you.
+- A link holds one period of time. If a fact stops and later holds again, the link is current again, but the dates of its first period are not kept.
+- Things without a natural name (an invoice, a meeting) are named by the extraction agent. Two documents that name the same thing differently can create two entities.
+- Rules that span several facts (for example "a lease has exactly one landlord") are not part of this version.
+- An ontology cannot be changed for a collection that already holds documents. Create a new collection to use a new ontology.
