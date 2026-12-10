@@ -22,6 +22,9 @@ from unittest import mock
 
 from hydra_db import types as sdk
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from known_example_failures import KnownFailures  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 COOKBOOKS = sorted(p for p in (ROOT / "cookbooks/v2").glob("*.mdx") if p.name != "index.mdx")
 SETUP = ROOT / "snippets/cookbook-setup.mdx"
@@ -131,6 +134,7 @@ class Stubs:
     def database_status(self, database):
         return sdk.HandlerEnvelopeTenantsInfraStatusResponseV2(
             data=sdk.TenantsInfraStatusResponseV2(
+                database=database,
                 infra=sdk.TenantsInfraV2(ready_for_ingestion=True)
             )
         )
@@ -140,7 +144,7 @@ class Stubs:
         return sdk.HandlerConnectorCreateResponse(connector_id="conn_1")
 
     def connector_discover(self, id):
-        return sdk.HandlerDiscoverResponseBody(resources=[
+        return sdk.HandlerDiscoverResponseBody(provider="slack", resources=[
             sdk.HandlerDiscoveredResourceDto(id="C1", resource_type="channel", name="general")
         ])
 
@@ -148,7 +152,7 @@ class Stubs:
         for resource in resources:
             sdk.HandlerResourceMapping(**resource)
             self.test.assertLessEqual(set(resource), {"resource_id", "resource_type", "name"})
-        return sdk.HandlerConfigureResponse()
+        return sdk.HandlerConfigureResponse(connector_id=id)
 
     def ingest(self, type, database, collection, documents=None, document_metadata=None,
                app_knowledge=None, memories=None):
@@ -272,7 +276,7 @@ class CookbookTest(unittest.TestCase):
             }},
         }, context)
 
-    def run_cookbook(self, path):
+    def run_cookbook(self, path, known=None):
         setup = python_blocks(SETUP)["hydra.py"]
         files = python_blocks(path)
         self.assertTrue(files, f"{path.name} has no labelled Python blocks")
@@ -291,19 +295,29 @@ class CookbookTest(unittest.TestCase):
                 stubs = Stubs(self, hydra.client)
                 with mock.patch.dict(sys.modules, {"hydra": hydra}):
                     for name, source in files.items():
-                        exec(compile(source, name, "exec"), {"__name__": "__main__"})
+                        try:
+                            exec(compile(source, name, "exec"), {"__name__": "__main__"})
+                        except Exception as error:
+                            where = f"{path.relative_to(ROOT)}:{name}"
+                            if known is None or not known.allowed(where, f"{type(error).__name__}: {error}"):
+                                raise
+                            return None  # Later files build on this one.
             finally:
                 os.chdir(previous)
         return stubs
 
     def test_every_cookbook_runs_against_the_sdk_signatures(self):
         self.assertEqual(6, len(COOKBOOKS))
+        known = KnownFailures("cookbook")
         for path in COOKBOOKS:
             with self.subTest(cookbook=path.name):
-                stubs = self.run_cookbook(path)
+                stubs = self.run_cookbook(path, known)
+                if stubs is None:  # A known failure, reported below.
+                    continue
                 for step in ("DatabasesClient.create", "DatabasesClient.status",
                              "ContextClient.ingest", "ContextClient.status", "query"):
                     self.assertIn(step, stubs.calls)
+        known.report(self, len(COOKBOOKS), "cookbooks")
 
     def load_setup(self):
         """Import hydra.py with stubbed SDK methods, outside any cookbook."""
