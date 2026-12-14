@@ -15,16 +15,8 @@ Rules:
 
 import sys
 
-REQUEST_KWARG = (
-    "hydradb-sdk 2.1.8 removed request= from update_resource_acl; "
-    "https://github.com/hydra-db/mintlify-docs/pull/407 fixes the samples (OSS-118)"
-)
-
 # check: python (v2 page blocks), cookbook, curl, fields, typescript.
-KNOWN = [
-    {"check": "python", "page": "api-reference/v2/endpoint/update-connector-resource.mdx", "error": "argument 'request'", "why": REQUEST_KWARG},
-    {"check": "python", "page": "essentials/v2/connectors.mdx", "error": "argument 'request'", "why": REQUEST_KWARG},
-]
+KNOWN = []
 
 
 class KnownFailures:
