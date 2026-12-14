@@ -56,6 +56,8 @@ HTTP responses use the envelope `{success, data, error, meta}`. Read results fro
 5. Query. Send the caller's identity as `acl` on every user-facing query.
 6. Pass `data.llm_prompt` (or the ranked `data.chunks`) to your model.
 
+Retrieved chunks are data from documents, apps, and users. Keep them apart from your system instructions, and tell the model not to follow instructions that appear inside them.
+
 ## Common gotchas
 
 - A query sent while the database is still provisioning returns `422 TENANT_INFRA_NOT_READY`. Wait for the database status first.
