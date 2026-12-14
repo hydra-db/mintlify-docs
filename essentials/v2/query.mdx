@@ -9,7 +9,7 @@ The defaults work without tuning.
 
 ## 1. Run a query
 
-This request searches the `acme_corp` database for knowledge about rotating API keys. Every query starts from this request; later sections add fields. The body is JSON; ingestion is multipart.
+This request searches the `acme_corp` database for knowledge about rotating API keys. Every query starts from this request; later sections add fields. The body is JSON. Ingestion takes a multipart form, or a JSON body for text and conversations: see [Ingest Context](/api-reference/v2/endpoint/ingest-context#json-body).
 
 <Accordion title="Run a query: Python, TypeScript, or cURL">
 
@@ -308,6 +308,71 @@ const completion = await openai.chat.completions.create({
 console.log(completion.choices[0].message.content);
 ```
 </CodeGroup>
+
+## 8. Answer questions over tables
+
+When you upload a CSV, TSV or Excel file (`.csv`, `.tsv`, `.xls`, `.xlsx`), HydraDB also saves each sheet as a typed table. A query in thinking mode can then answer a question about the table with SQL, for example a sum, a count, or the rows that match a condition. The answer comes back in `data.tabular_data`, next to the usual chunks.
+
+- **Mode:** table answers run only in thinking mode. Set `mode: "thinking"`. With `"auto"`, they run only when the query is routed to thinking.
+- **When it runs:** HydraDB runs SQL only when the question needs a table that the query can read. In other cases `tabular_data` is `null`, or its `status` is `not_applicable` with a `reason`.
+- **Request fields:** `table_limit` sets the maximum number of rows in the answer, from `1` to `100` (default `100`). Set `include_table_sql: true` to also get the SQL statement in `tabular_data.sql`.
+
+```bash cURL
+curl -X POST 'https://api.hydradb.com/query' \
+  -H "Authorization: Bearer $HYDRADB_API_KEY" \
+  -H "API-Version: 2" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "database": "acme_corp",
+    "collection": "finance",
+    "query": "What is the total revenue for the north region across all quarters?",
+    "type": "knowledge",
+    "mode": "thinking",
+    "include_table_sql": true
+  }'
+```
+
+For a `sales.csv` file with `region`, `quarter` and `revenue` columns, `data.tabular_data` looks like this:
+
+```json
+{
+  "status": "ok",
+  "answer_type": "computed",
+  "sql": "SELECT SUM(\"revenue\") AS total_revenue FROM \"table_8b4196483bf601f293f5f542\" WHERE \"region\" = 'north'",
+  "columns": [{ "name": "total_revenue", "type": "HUGEINT", "kind": "integer" }],
+  "records": [{ "total_revenue": 255000 }],
+  "truncated": false,
+  "sources": [{ "id": "sales_2026", "title": "sales.csv", "collection": "finance", "version": "042f9e1e7701" }],
+  "citations": {
+    "rows": [{ "chunk_id": "sales_2026_chunk_0001", "collection": "finance", "source_id": "sales_2026" }],
+    "constants": []
+  }
+}
+```
+
+| Field | What it is |
+|---|---|
+| `status` | `ok` (also for an empty answer), `not_applicable` (no SQL was made, see `reason`), or `error` (see `error`). |
+| `answer_type` | `exact` when each record is a stored row, as stored. `computed` when the values are aggregated or derived. |
+| `columns` and `records` | The result rows, keyed by column name, with the type of each column. |
+| `truncated` | `true` when more rows matched than `records` holds. |
+| `sources` | Each table the SQL read, by your source `id`, `title`, `collection`, and `sheet` for a workbook. |
+| `citations` | The stored rows and the chunks to cite for the answer. |
+
+When the table query fails, `status` is `error` and the chunks still come back, so your application can answer from the text.
+
+## 9. Ask about dates and durations
+
+During ingestion, HydraDB extracts dated facts from your context, for example "Priya joined Northwind on 3 March 2021". `temporal_reasoning` is on by default. When a question is about time, such as "when", "before", or "how long", HydraDB uses these facts to choose and rank the chunks. Send `temporal_reasoning: false` to turn this off for one query.
+
+When a query uses dated facts, the response can include two more fields:
+
+| Field | What it is |
+|---|---|
+| `data.temporal_facts` | The dated facts that support the returned chunks. Each fact has `subject`, `relation`, `object`, `event_start` and `event_end` (Unix seconds, when known), `date_precision` (`day`, `month` or `year`), `observed_at` (when the fact was said or ingested), `evidence_phrase`, and the `source_id` and `chunk_id` it came from. |
+| `data.temporal_duration` | For a "how long" question: the time between two facts. `days` is the number of days, `from` and `to` are the two facts, and `approximate` is `true` when a date has only month or year precision. |
+
+Both fields are left out when the question is not about time, or when the context has no dated facts that match. `recency_bias` also uses these dates: a chunk with a dated fact is ranked by when the event happened.
 
 ## Common mistakes
 
