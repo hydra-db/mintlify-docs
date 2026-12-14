@@ -6,7 +6,7 @@ The tests check that the SDK returns source chunks, then feed the actual HTTP re
 
 ## Run
 
-Use Node 24 and `uv`. Install the repository's locked dependencies first with `pnpm install --frozen-lockfile`. The Python bridge uses `hydradb-sdk==2.1.7`; `uv` installs it into its cache.
+Use Node 24 and `uv`. Install the repository's locked dependencies first with `pnpm install --frozen-lockfile`. The Python bridge uses `hydradb-sdk==2.1.9`; `uv` installs it into its cache.
 
 Keep the API key in a local environment file outside Git:
 

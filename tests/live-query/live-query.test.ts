@@ -92,7 +92,7 @@ test("live TypeScript client preserves context through the Cursor cookbook", { t
     const childEnv = { ...process.env };
     delete childEnv.HYDRADB_API_KEY;
     const checked = spawnSync("uv", [
-      "run", "--python", "3.12", "--with", "hydradb-sdk==2.1.7", "python",
+      "run", "--python", "3.12", "--with", "hydradb-sdk==2.1.9", "python",
       fileURLToPath(new URL("check_cursor_response.py", import.meta.url)),
     ], { input: JSON.stringify(queryWire), encoding: "utf8", env: childEnv, timeout: 60_000 });
     assert.equal(checked.status, 0, "The cookbook must preserve chunks, graph context, linked context, and citation paths");
