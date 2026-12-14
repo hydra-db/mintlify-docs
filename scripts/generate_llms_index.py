@@ -54,7 +54,7 @@ def generate():
             else:
                 group = "Site information"
             groups[group].append((slug, f"- [{title}](https://docs.hydradb.com/{slug}.md)"))
-    lines = ["# HydraDB Documentation", "", "> Documentation for HydraDB's supported v2 API, SDKs, integrations, and cookbooks. Legacy v1 pages are listed separately and aren't compatible with current SDK installs.", "", "Start with the v2 quickstart. The Agent Integration Guide explains the API contract. This index includes detail pages linked from the documentation."]
+    lines = ["# HydraDB Documentation", "", "> Documentation for HydraDB's supported v2 API, SDKs, integrations, and cookbooks. Legacy v1 pages are listed separately and aren't compatible with current SDK installs.", "", "Start with the v2 quickstart. The Agent Integration Guide explains the API contract. This index includes detail pages linked from the documentation.", "", "These docs describe the hosted HydraDB API at https://api.hydradb.com and the SDKs, CLI, MCP server, and plugins that call it. The open-source repository github.com/hydra-db/hydradb is a different product: a self-hosted graph database engine written in Rust, queried with Cypher. It does not serve these API endpoints. Bring Your Own Graph runs that engine for you inside the hosted API."]
     for heading, pages in groups.items():
         lines.extend(["", f"## {heading}", ""])
         lines.extend(line for _, line in sorted(pages))
