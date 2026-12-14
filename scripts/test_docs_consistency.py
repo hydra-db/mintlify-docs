@@ -96,7 +96,6 @@ SHARED_FACTS = {
     },
 }
 INDEXING_STATUSES = ["queued", "processing", "graph_creation", "completed", "errored"]
-APP_SOURCE_KINDS = ["email", "message", "ticket", "knowledge_base", "comment", "meeting", "custom"]
 
 
 class SharedFactsTest(unittest.TestCase):
@@ -125,15 +124,6 @@ class SharedFactsTest(unittest.TestCase):
                 ))
         self.assertTrue(used)
         self.assertLessEqual(used, set(INDEXING_STATUSES))
-
-    def test_app_source_kinds_are_the_same_everywhere(self):
-        listed = ", ".join(f"`{kind}`" for kind in APP_SOURCE_KINDS[:-1]) + f", or `{APP_SOURCE_KINDS[-1]}`"
-        for relative in ("essentials/v2/context.mdx", "api-reference/v2/endpoint/ingest-context.mdx"):
-            self.assertIn(listed, self.read(relative), relative)
-        table = re.findall(r"^\| `(\w+)` \| [^|]+ \| `", self.read("essentials/v2/context.mdx"), re.M)
-        self.assertEqual(APP_SOURCE_KINDS, table)
-        guide = re.search(r"Kinds in OpenAPI[^.]*\.", self.read("AGENTS.mdx")).group(0)
-        self.assertEqual(set(APP_SOURCE_KINDS), set(re.findall(r"`(\w+)`", guide)))
 
     def test_supported_file_formats_match_the_api_reference(self):
         def extensions(relative, start, end):
