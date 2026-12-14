@@ -24,6 +24,18 @@ class DocsDiscoveryTest(unittest.TestCase):
             self.assertTrue((ROOT / f"{slug}.mdx").is_file(), slug)
             self.assertFalse(slug.startswith(("archive/", "snippets/")), slug)
 
+    def test_index_and_guide_route_every_entry_point(self):
+        # An agent that lands on llms.txt or AGENTS.md must find the plugins, MCP, CLI,
+        # SelfGraph (local, no account) and the SDKs without a second index fetch.
+        for name, text in (("llms.txt", generate()), ("AGENTS.mdx", (ROOT / "AGENTS.mdx").read_text())):
+            start = text.index("Where to start")
+            first_screen = text[start:start + 1500]
+            for target in ("plugins/ecosystem", "plugins/mcp", "plugins/cli", "github.com/hydra-db/selfgraph", "api-reference/v2/sdks"):
+                with self.subTest(page=name, target=target):
+                    self.assertIn(target, first_screen)
+        config = json.loads((ROOT / "docs.json").read_text())
+        self.assertNotIn("redirect to the same guide", config["markdown"]["instructions"])
+
     def test_each_legacy_api_page_has_the_shared_rendered_warning(self):
         config = json.loads((ROOT / "docs.json").read_text())
         versions = {version["version"]: page_paths(version) for version in config["navigation"]["versions"]}
