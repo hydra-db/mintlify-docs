@@ -15,10 +15,6 @@ Rules:
 
 import sys
 
-APP_KNOWLEDGE = (
-    "app_knowledge is x-internal in the API but the docs still teach it; decision D9 in "
-    "https://github.com/hydra-db/mintlify-docs/pull/400 (OSS-119)"
-)
 REQUEST_KWARG = (
     "hydradb-sdk 2.1.8 removed request= from update_resource_acl; "
     "https://github.com/hydra-db/mintlify-docs/pull/407 fixes the samples (OSS-118)"
@@ -26,15 +22,8 @@ REQUEST_KWARG = (
 
 # check: python (v2 page blocks), cookbook, curl, fields, typescript.
 KNOWN = [
-    {"check": "python", "page": "essentials/v2/context.mdx", "error": "app_knowledge", "why": APP_KNOWLEDGE},
     {"check": "python", "page": "api-reference/v2/endpoint/update-connector-resource.mdx", "error": "argument 'request'", "why": REQUEST_KWARG},
     {"check": "python", "page": "essentials/v2/connectors.mdx", "error": "argument 'request'", "why": REQUEST_KWARG},
-    {"check": "cookbook", "page": "cookbooks/v2/chief-of-staff.mdx", "error": "app_knowledge", "why": APP_KNOWLEDGE},
-    {"check": "cookbook", "page": "cookbooks/v2/competitive-intelligence.mdx", "error": "app_knowledge", "why": APP_KNOWLEDGE},
-    {"check": "cookbook", "page": "cookbooks/v2/glean.mdx", "error": "app_knowledge", "why": APP_KNOWLEDGE},
-    {"check": "cookbook", "page": "cookbooks/v2/personal-assistant.mdx", "error": "app_knowledge", "why": APP_KNOWLEDGE},
-    {"check": "typescript", "page": "AGENTS.mdx", "error": "appKnowledge", "why": APP_KNOWLEDGE},
-    {"check": "typescript", "page": "essentials/v2/context.mdx", "error": "appKnowledge", "why": APP_KNOWLEDGE},
 ]
 
 
