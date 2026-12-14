@@ -1,6 +1,6 @@
 # Live query tests
 
-These tests use the official `@hydradb/sdk` TypeScript client against an existing database. They list collections and knowledge sources, then run one query. They do not ingest, update, or delete context, and they do not call OpenAI.
+These tests use the official `@hydradb/sdk` TypeScript client against an existing split database. A unified database returns a different query response, and the tests stop with an error. They list collections and knowledge sources, then run one query. They do not ingest, update, or delete context, and they do not call OpenAI.
 
 The tests check that the SDK returns source chunks, then feed the actual HTTP response through `search_code` extracted from the Cursor cookbook. That check verifies that the tool preserves graph context, linked context, and every chunk's citation path. The Python bridge prints counts only.
 

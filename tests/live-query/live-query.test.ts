@@ -26,6 +26,12 @@ function hasDeclaredLinks(source: HydraDB.ListV2SourceItem): boolean {
     && Array.isArray(relations.ids) && relations.ids.length > 0;
 }
 
+// A split database returns SearchV2RetrievalResult. A unified database returns
+// SearchQueryResult, where `graph` is an array of paths.
+function isSplit(data: HydraDB.SearchV2RetrievalResult | HydraDB.SearchQueryResult): data is HydraDB.SearchV2RetrievalResult {
+  return !Array.isArray(data.graph);
+}
+
 const database = required("HYDRADB_DATABASE");
 let queryWire: unknown;
 const client = new HydraDBClient({
@@ -77,6 +83,7 @@ test("live TypeScript client preserves context through the Cursor cookbook", { t
   assert.equal(result.success, true, "The query must succeed");
   const data = result.data;
   assert.ok(data && typeof data !== "string", "The SDK must parse a structured response");
+  assert.ok(isSplit(data), "These tests need a split database; a unified database returns a different response");
 
   await t.test("returns searchable source chunks with citation fields", () => {
     const chunks = data.chunks ?? [];
