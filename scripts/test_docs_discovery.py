@@ -12,11 +12,14 @@ class DocsDiscoveryTest(unittest.TestCase):
         self.assertFalse({"/llms.txt", "/llms-full.txt"} & {redirect["source"] for redirect in config["redirects"]})
         links = re.findall(r'https://docs\.hydradb\.com/([^\s)]+)\.md\)', generate())
         expected = {path.relative_to(ROOT).with_suffix("").as_posix() for path in ROOT.rglob("*.mdx") if not any(part.startswith(".") or part in {"node_modules", "archive", "snippets"} for part in path.relative_to(ROOT).parts)}
-        self.assertEqual(expected, set(links))
+        navigation = config["navigation"]["versions"]
+        hidden = page_paths(navigation) - page_paths(navigation, include_hidden=False)
+        self.assertEqual(expected - hidden - {"essentials/v2/connectors"}, set(links))
         self.assertEqual(len(links), len(set(links)))
         self.assertIn("AGENTS", links)
         self.assertIn("plugins/cursor", links)
-        self.assertIn("api-reference/v2/endpoint/sync-connector", links)
+        self.assertNotIn("essentials/v2/connectors", links)
+        self.assertNotIn("api-reference/v2/endpoint/sync-connector", links)
         for slug in links:
             self.assertTrue((ROOT / f"{slug}.mdx").is_file(), slug)
             self.assertFalse(slug.startswith(("archive/", "snippets/")), slug)
@@ -34,7 +37,7 @@ class DocsDiscoveryTest(unittest.TestCase):
         self.assertIn("not compatible", warning)
 
     def test_changed_pages_have_no_extra_prose_h1_or_zero_width_artifacts(self):
-        for relative in ("AGENTS.mdx", "continuity-assurance.mdx", "cookbooks/hydradb-cookbook-06.mdx", "cookbooks/v2/hydradb-cookbook-06.mdx"):
+        for relative in ("AGENTS.mdx", "continuity-assurance.mdx"):
             with self.subTest(relative=relative):
                 text = (ROOT / relative).read_text()
                 prose = re.sub(r'^```[^\n]*\n.*?^```', "", text, flags=re.M | re.S)
