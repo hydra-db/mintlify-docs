@@ -1,4 +1,8 @@
-# Set up HydraDB in a project
+---
+title: "Set up HydraDB with your coding agent"
+sidebarTitle: "Instructions for your agent"
+description: "Install and set up HydraDB in a project with Claude Code, Codex, Cursor or another coding agent. No account or API key needed first."
+---
 
 HydraDB gives an app or a coding agent memory and search over documents. This page covers setup from nothing to a first query. You don't need an account or an API key to start: signing in creates both.
 
