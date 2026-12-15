@@ -1,26 +1,152 @@
-# Set up HydraDB in this project
+# Set up HydraDB in a project
 
-You are a coding agent setting up HydraDB for the user. Follow these steps in order. This works for someone with no HydraDB account yet: the sign-in page in step 2 creates one.
+HydraDB gives an app or a coding agent memory and search over documents. This page covers setup from nothing to a first query. You don't need an account or an API key to start: signing in creates both.
 
-1. If the user's prompt names a workspace or a database, use those ids. If it names none, leave `--workspace` and `--database` out everywhere below: the sign-in page picks the user's workspace and creates the database `my-first-db`. Never ask for an API key, and never print one.
-2. If `--key-from-env` is given or `HYDRADB_API_KEY` is already set, skip `login`. Otherwise run `npx -y @hydradb/setup@latest login`. It opens a browser page where the user signs in (or signs up) and approves. If no browser can open, show the user the URL it prints and wait for them to approve.
-3. Run `npx -y @hydradb/setup@latest init -y --agent <id>`, adding `--workspace <ws> --database <db>` when step 1 gave them. `<id>` is the agent you are:
+Setup uses HydraDB's official tool, [`@hydradb/setup`](https://www.npmjs.com/package/@hydradb/setup). Its source is at https://github.com/hydra-db/hydradb-setup. It needs Node.js 18 or later and runs from the project's folder:
 
-   | You are | `--agent` |
-   |---|---|
-   | Claude Code | `claude-code` |
-   | Codex | `codex` |
-   | Cursor | `cursor` |
-   | VS Code agent mode (GitHub Copilot Chat) | `vscode` |
-   | GitHub Copilot CLI | `copilot-cli` |
-   | GitHub Copilot coding agent | `copilot-agent` |
-   | Windsurf / Devin | `windsurf` |
-   | Gemini CLI or Antigravity | `gemini` |
-   | OpenClaw | `openclaw` |
-   | Anything else (OpenCode, Cline, Roo, Zed, Goose, Amp, Kiro, Warp…) | `generic` |
+```bash
+npx -y @hydradb/setup@latest login
+npx -y @hydradb/setup@latest init -y --agent <id>
+npx -y @hydradb/setup@latest doctor
+```
 
-   Add `--key-from-env` whenever you skipped `login` in step 2 (a cloud agent, or a local shell where `HYDRADB_API_KEY` is already set): init then uses that key and writes no key file. Otherwise it creates a key for this folder and writes it to `.env.local` (`.env` for Python) without showing it, and adds HydraDB's hosted MCP server to your settings. Don't install the HydraDB plugin or MCP server separately: `init` did.
-4. Run `npx -y @hydradb/setup@latest doctor`. Then summarise every file and setting you changed, and say which existing settings you left alone.
-5. Pass on the next steps `init` printed. If its summary shows the hosted MCP server (`https://mcp.hydradb.com`, "approve in the browser"), tell the user that the first time you use HydraDB's tools a browser page asks them to approve HydraDB (for Codex: run `codex mcp login hydradb` once); this applies even with `--key-from-env`. If it set up the local launcher (`npx -y @hydradb/setup@0 mcp`), there is nothing to approve. Either way there is no key to copy.
-6. If anything fails, show the user the error and point them to https://dashboard.hydradb.com/welcome, which has the manual steps.
-7. To write the app's own HydraDB code afterwards, read https://docs.hydradb.com/AGENTS.md.
+After these, the project has a database, a key and the SDK, and the coding agent is connected. [Run a first query](#4-run-a-first-query) then shows it working from code.
+
+## 1. Sign in
+
+`login` opens a browser page where the user signs in or signs up, then approves the connection. The approval is the user's to give. If no browser opens, the command prints the link to open instead. Open it on the same computer, because the approval comes back to the command there.
+
+The page picks the user's workspace and creates a database named `my-first-db`. To use another one, add `--workspace <id> --database <name>` to both `login` and `init`.
+
+`login` isn't needed when `HYDRADB_API_KEY` is already set, for example in a cloud agent. Use `init --key-from-env --database <name>` there.
+
+## 2. Set up the project
+
+`init` sets up the folder it runs in:
+
+- **Key:** creates a key for this folder and saves it with the database name in `.env.local` (`.env` for Python). The key is never displayed, and the file is added to `.gitignore`. With `--key-from-env` it uses the existing key and writes no key file.
+- **SDK:** installs `@hydradb/sdk` when there is a `package.json`, or `hydradb-sdk` when there is a `pyproject.toml` or `requirements.txt`. In an empty folder there is nothing to install into, so create the project first, for example with `npm init -y`.
+- **Coding agent:** connects the agent named by `--agent` to HydraDB. The HydraDB plugin or MCP server doesn't need a separate install.
+
+It prints every change it makes, and leaves other settings as they are.
+
+| Agent | `--agent` |
+|---|---|
+| Claude Code | `claude-code` |
+| Codex | `codex` |
+| Cursor | `cursor` |
+| VS Code agent mode (GitHub Copilot Chat) | `vscode` |
+| GitHub Copilot CLI | `copilot-cli` |
+| GitHub Copilot coding agent | `copilot-agent` |
+| Windsurf / Devin | `windsurf` |
+| Gemini CLI or Antigravity | `gemini` |
+| OpenClaw | `openclaw` |
+| Anything else (OpenCode, Cline, Roo, Zed, Goose, Amp, Kiro, Warp…) | `generic` |
+
+`init` ends with any steps left for the user. Most agents show a browser page the first time they use HydraDB's tools, where the user approves access. For Codex, that is `codex mcp login hydradb`, run once.
+
+## 3. Check it
+
+`doctor` checks the key and the database, then stores a test memory and finds it again. If a check fails, it says what to fix.
+
+## 4. Run a first query
+
+There are three ways to use HydraDB. Pick by where the query comes from:
+
+| Query from | Use | Install |
+|---|---|---|
+| The app's code | SDK | Done by `init` |
+| The coding agent, in chat | HydraDB tools (MCP) | Done by `init`; restart the agent and approve access |
+| A terminal or script | CLI (`hydradb`) | Separate, see below |
+
+### From the app's code
+
+Each example stores one memory, waits for it to be indexed, and queries it.
+
+TypeScript or JavaScript: save as `first-query.mjs` and run `node --env-file=.env.local first-query.mjs` (Node.js 20.6 or later).
+
+```js
+import { HydraDBClient } from "@hydradb/sdk";
+import { buildString } from "@hydradb/sdk/helpers";
+
+const client = new HydraDBClient({ token: process.env.HYDRADB_API_KEY });
+const database = process.env.HYDRADB_DATABASE;
+const collection = "getting_started";
+
+// Store a memory.
+const saved = await client.context.ingest({
+  type: "memory",
+  database,
+  collection,
+  memories: JSON.stringify([{ text: "Our refund window is 30 days." }]),
+});
+const id = saved.data.results[0].id;
+
+// Indexing runs in the background: wait until it is done.
+for (;;) {
+  const { data } = await client.context.status({ database, collection, ids: [id] });
+  const { indexingStatus, errorMessage } = data.statuses[0];
+  if (indexingStatus === "completed") break;
+  if (indexingStatus === "errored") throw new Error(errorMessage);
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+}
+
+// Query it.
+const results = await client.query({ database, collection, type: "all", query: "How long do customers have to ask for a refund?" });
+console.log(buildString(results));
+```
+
+Python: save as `first_query.py`, then run `set -a; . ./.env; set +a; python3 first_query.py`.
+
+```python
+import json, os, time
+from hydra_db import HydraDB
+from hydra_db.helpers import build_string
+
+client = HydraDB(token=os.environ["HYDRADB_API_KEY"])
+database = os.environ["HYDRADB_DATABASE"]
+collection = "getting_started"
+
+# Store a memory.
+saved = client.context.ingest(
+    type="memory",
+    database=database,
+    collection=collection,
+    memories=json.dumps([{"text": "Our refund window is 30 days."}]),
+)
+id = saved.data.results[0].id
+
+# Indexing runs in the background: wait until it is done.
+while True:
+    status = client.context.status(database=database, collection=collection, ids=[id]).data.statuses[0]
+    if status.indexing_status == "completed":
+        break
+    if status.indexing_status == "errored":
+        raise RuntimeError(status.error_message)
+    time.sleep(2)
+
+# Query it.
+results = client.query(database=database, collection=collection, type="all", query="How long do customers have to ask for a refund?")
+print(build_string(results))
+```
+
+Both print the stored memory, "Our refund window is 30 days." With `--key-from-env` there is no env file to load: set `HYDRADB_DATABASE` as well, and run the file directly (`node first-query.mjs` or `python3 first_query.py`).
+
+If `init` reported that it couldn't install the SDK, install it with `npm install @hydradb/sdk` or `pip install "hydradb-sdk>=2,<3"` (in a virtual environment if the system Python refuses).
+
+For documents, user-level access and more, see the [quickstart](https://docs.hydradb.com/get-started/v2/quickstart) and the [guide for writing HydraDB code](https://docs.hydradb.com/AGENTS.md).
+
+### From a terminal
+
+The CLI is optional. Install it as described in the [CLI docs](https://docs.hydradb.com/plugins/cli), not from PyPI, where the version is out of date. With the key file loaded (`set -a; . ./.env.local; set +a`):
+
+```bash
+hydradb ingest --text "Our refund window is 30 days." --collection getting_started
+hydradb query "How long do customers have to ask for a refund?" --collection getting_started
+```
+
+A new memory can take a few seconds to appear in queries.
+
+## If something fails
+
+Run `doctor` again: it explains most errors. The manual steps are at https://dashboard.hydradb.com/welcome. Keys belong in the env file, not in chat, code or a commit.
