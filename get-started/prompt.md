@@ -14,9 +14,10 @@ After these, the project has a database, a key and the SDK, and the coding agent
 
 ## 1. Sign in
 
-`login` opens a browser page where the user signs in or signs up, then approves the connection. The approval is the user's to give.
+`login` signs the user in one of two ways and picks the right one itself. The user approves once, and the approval is theirs to give.
 
-Where no browser can open, such as a cloud agent or an SSH session, `login` prints a link and a short code instead. The user can open the link on any device, their phone included. They check that the page shows the same code, and approve. In an agent, this takes two runs: the first prints the link and the code to show the user and exits with code 2, and the second, the same command again, waits for the approval and finishes. The code works for 10 minutes.
+- **On the user's computer:** it opens a browser window where they sign in or sign up, then approve. There is no code. If `login` exits with code 2, the window is still waiting: once the user has approved, run the same command again. It finishes without opening another window.
+- **Where no browser can open, such as a cloud agent or an SSH session:** it prints a link and a short code and exits with code 2. Show the user both. They open the link on any device, their phone included, check that the page shows the same code, and approve. Then run the same command again to finish. The code works for 10 minutes.
 
 Some cloud agents can only reach hosts the user has allowed. Setup needs `docs.hydradb.com`, `dashboard.hydradb.com`, `api.hydradb.com` and the npm registry. If one is blocked, the user adds it in the agent's network settings and starts a new session.
 
