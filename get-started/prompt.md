@@ -18,6 +18,8 @@ After these, the project has a database, a key and the SDK, and the coding agent
 
 Where no browser can open, such as a cloud agent or an SSH session, `login` prints a link and a short code instead. The user can open the link on any device, their phone included. They check that the page shows the same code, and approve. In an agent, this takes two runs: the first prints the link and the code to show the user and exits with code 2, and the second, the same command again, waits for the approval and finishes. The code works for 10 minutes.
 
+Some cloud agents can only reach hosts the user has allowed. Setup needs `docs.hydradb.com`, `dashboard.hydradb.com`, `api.hydradb.com` and the npm registry. If one is blocked, the user adds it in the agent's network settings and starts a new session.
+
 The page picks the user's workspace and creates a database named `my-first-db`. To use another one, add `--workspace <id> --database <name>` to both `login` and `init`.
 
 `login` isn't needed when `HYDRADB_API_KEY` is already set, for example in a cloud agent. Use `init --key-from-env --database <name>` there.
@@ -132,7 +134,7 @@ results = client.query(database=database, collection=collection, type="all", que
 print(build_string(results))
 ```
 
-Both print the stored memory, "Our refund window is 30 days." With `--key-from-env` there is no env file to load: set `HYDRADB_DATABASE` as well, and run the file directly (`node first-query.mjs` or `python3 first_query.py`).
+Both print the stored memory, "Our refund window is 30 days." With `--key-from-env` there is no env file to load: set `HYDRADB_DATABASE` as well, and run the file directly (`node first-query.mjs` or `python3 first_query.py`). Where the agent's traffic goes through a proxy (`HTTPS_PROXY` is set), start Node.js with `NODE_USE_ENV_PROXY=1`, or it won't use the proxy.
 
 If `init` reported that it couldn't install the SDK, install it with `npm install @hydradb/sdk` or `pip install "hydradb-sdk>=2,<3"` (in a virtual environment if the system Python refuses).
 
