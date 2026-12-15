@@ -14,7 +14,7 @@ def page_paths(value, *, include_hidden=True):
     if isinstance(value, list):
         return set().union(*(page_paths(item, include_hidden=include_hidden) for item in value))
     if isinstance(value, dict):
-        if not include_hidden and value.get("hidden"):
+        if not include_hidden and value.get("hidden") and not value.get("searchable"):
             return set()
         return set().union(*(
             page_paths(item, include_hidden=include_hidden)
@@ -54,8 +54,10 @@ def generate():
             else:
                 group = "Site information"
             groups[group].append((slug, f"- [{title}](https://docs.hydradb.com/{slug}.md)"))
-    lines = ["# HydraDB Documentation", "", "> Documentation for HydraDB's supported v2 API, SDKs, integrations, and cookbooks. Legacy v1 pages are listed separately and aren't compatible with current SDK installs.", "", "Start with the v2 quickstart. The Agent Integration Guide explains the API contract. This index includes detail pages linked from the documentation."]
+    lines = ["# HydraDB Documentation", "", "> Documentation for HydraDB's supported v2 API, SDKs, integrations, and cookbooks. Legacy v1 pages are listed separately and aren't compatible with current SDK installs.", "", "Start with the v2 quickstart. The Agent Integration Guide explains the API contract. This index includes detail pages linked from the documentation.", "", "## Where to start", "", "- Memory for a coding agent (Claude Code, Codex, Cursor, OpenCode and others): [Plugins](https://docs.hydradb.com/plugins/ecosystem). Needs a HydraDB API key.", "- Any MCP client: [MCP server](https://docs.hydradb.com/plugins/mcp). Needs a HydraDB API key.", "- Terminal and scripts: [CLI](https://docs.hydradb.com/plugins/cli). Needs a HydraDB API key.", "- A local knowledge graph with no account: [SelfGraph](https://github.com/hydra-db/selfgraph), the open-source graph SDK (`uv tool install \"selfgraph[mcp,kuzu]\"`, then `selfgraph install`).", "- Application code against the hosted API: [Agent Integration Guide](https://docs.hydradb.com/AGENTS) and [SDKs](https://docs.hydradb.com/api-reference/v2/sdks)."]
     for heading, pages in groups.items():
+        if not pages:
+            continue
         lines.extend(["", f"## {heading}", ""])
         lines.extend(line for _, line in sorted(pages))
     return "\n".join(lines) + "\n"
