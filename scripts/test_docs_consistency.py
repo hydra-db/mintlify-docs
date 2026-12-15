@@ -153,6 +153,8 @@ class SharedFactsTest(unittest.TestCase):
                 exists = (
                     (ROOT / f"{page}.mdx").exists()
                     or (ROOT / page / "index.mdx").exists()
+                    # A raw Markdown page (get-started/prompt.md), served as is.
+                    or (target.endswith(".md") and (ROOT / target.lstrip("/")).exists())
                     or f"/{page}" in redirects
                 )
                 self.assertTrue(exists, f"{path.name}: {url} does not exist")
