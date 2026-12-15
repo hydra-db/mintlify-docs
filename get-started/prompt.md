@@ -4,7 +4,7 @@ You are a coding agent setting up HydraDB for the user. Follow these steps in or
 
 1. Use the workspace and database ids from the user's prompt. Never ask for an API key, and never print one.
 2. If `--key-from-env` is given or `HYDRADB_API_KEY` is already set, skip `login`. Otherwise run `npx -y @hydradb/cli@latest login`. It signs this computer in once. If no browser can open, show the user the URL it prints and wait for them to approve.
-3. Run `npx -y @hydradb/cli@latest init -y --agent <id> --workspace <ws> --database <db>` (add `--key-from-env` in a cloud agent). It creates a key for this folder and writes it to `.env.local` (`.env` for Python) without showing it, and adds HydraDB's hosted MCP server to your settings. Don't install the HydraDB plugin or MCP server separately: `init` did.
+3. Run `npx -y @hydradb/cli@latest init -y --agent <id> --workspace <ws> --database <db>`. Add `--key-from-env` whenever you skipped `login` in step 2 (a cloud agent, or a local shell where `HYDRADB_API_KEY` is already set): init then uses that key and writes no key file. Otherwise it creates a key for this folder and writes it to `.env.local` (`.env` for Python) without showing it, and adds HydraDB's hosted MCP server to your settings. Don't install the HydraDB plugin or MCP server separately: `init` did.
 4. Run `npx -y @hydradb/cli@latest doctor`. Then summarise every file and setting you changed, and say which existing settings you left alone.
 5. Tell the user that the first time you use HydraDB's tools, a browser page asks them to approve HydraDB (for Codex: run `codex mcp login hydradb` once). There is no key to copy.
 6. If anything fails, tell the user to press "It didn't work" on the dashboard, and include the error.
