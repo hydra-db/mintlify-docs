@@ -14,7 +14,9 @@ After these, the project has a database, a key and the SDK, and the coding agent
 
 ## 1. Sign in
 
-`login` opens a browser page where the user signs in or signs up, then approves the connection. The approval is the user's to give. If no browser opens, the command prints the link to open instead. Open it on the same computer, because the approval comes back to the command there.
+`login` opens a browser page where the user signs in or signs up, then approves the connection. The approval is the user's to give.
+
+Where no browser can open, such as a cloud agent or an SSH session, `login` prints a link and a short code instead. The user can open the link on any device, their phone included. They check that the page shows the same code, and approve. In an agent, this takes two runs: the first prints the link and the code to show the user and exits with code 2, and the second, the same command again, waits for the approval and finishes. The code works for 10 minutes.
 
 The page picks the user's workspace and creates a database named `my-first-db`. To use another one, add `--workspace <id> --database <name>` to both `login` and `init`.
 
