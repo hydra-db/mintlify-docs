@@ -1,20 +1,59 @@
-# Set up HydraDB in a project
+---
+title: "Set up HydraDB with your coding agent"
+sidebarTitle: "Instructions for your agent"
+description: "Install and set up HydraDB in a project with Claude Code, Codex, Cursor or another coding agent. No account or API key needed first."
+---
 
-HydraDB gives an app or a coding agent memory and search over documents. This page covers setup from nothing to a first query. You don't need an account or an API key to start: signing in creates both.
+HydraDB gives an app or a coding agent memory and search over documents. This page covers setup from nothing to a first query. You don't need an account or an API key to start: setup can make a temporary database right away, and a person can claim it later to keep it.
 
 Setup uses HydraDB's official tool, [`@hydradb/setup`](https://www.npmjs.com/package/@hydradb/setup). Its source is at https://github.com/hydra-db/hydradb-setup. It needs Node.js 18 or later and runs from the project's folder:
 
 ```bash
-npx -y @hydradb/setup@latest login
 npx -y @hydradb/setup@latest init -y --agent <id>
 npx -y @hydradb/setup@latest doctor
 ```
 
 After these, the project has a database, a key and the SDK, and the coding agent is connected. [Run a first query](#4-run-a-first-query) then shows it working from code.
 
-## 1. Sign in
+## 1. Choose how to start
 
-`login` opens a browser page where the user signs in or signs up, then approves the connection. The approval is the user's to give. If no browser opens, the command prints the link to open instead. Open it on the same computer, because the approval comes back to the command there.
+`init` checks whether this computer is signed in to HydraDB.
+
+| | What happens |
+|---|---|
+| Signed in already | It uses that account and says which one. There is no question. |
+| Not signed in, and the user is there | It stops with one question for the user: try it now without signing up, or use a HydraDB account. Each answer comes with its command. |
+| Not signed in, and nobody can answer | A temporary database is the way on: the same command with `--temporary`. The claim link then belongs in the final message to the user. |
+
+If no temporary database is available, setup says so and points to the sign-in instead.
+
+### A temporary database
+
+```bash
+npx -y @hydradb/setup@latest init -y --agent <id> --temporary
+```
+
+- **What it includes:** 30 days, $25 of usage and the same number of searches a day as the free plan, with one database. Connectors and code search need an owner. Setup prints the current numbers and the exact deadline.
+- **Keeping it:** setup prints a claim link. The user opens it, signs in or signs up, and confirms. The database becomes a workspace in their account, with the same data and the same key. What is left of the $25 stays usable until the same date; claiming doesn't start a new credit. After that, the workspace is read-only until it has a plan. Each person gets free credit once: someone who already had theirs, or who signs in with a throwaway email address, keeps the data and the key but not the credit. The claim page says so before they confirm.
+- **If nobody claims it:** it is deleted with its data at the deadline, and its key stops working. One that nothing was ever added to is deleted sooner, after 10 days. The test note that `doctor` stores doesn't count. Setup shows both dates.
+- **The claim link is private.** Anyone who has it can claim the database, so it goes to the user only, not into code, a commit, a pull request or a log.
+- **Before deploying:** an app that runs on an unclaimed database stops working at the deadline, so it is best claimed first.
+
+`status` shows the days left and the link. `claim` makes a new link, and the one before it stops working. Running `init` again keeps the same database.
+
+### A HydraDB account
+
+```bash
+npx -y @hydradb/setup@latest login
+npx -y @hydradb/setup@latest init -y --agent <id>
+```
+
+`login` signs the user in one of two ways and picks the right one itself. The user approves once, and the approval is theirs to give.
+
+- **On the user's computer:** it opens a browser window where they sign in or sign up, then approve. There is no code. If `login` exits with code 2, the window is still waiting: once the user has approved, run the same command again. It finishes without opening another window.
+- **Where no browser can open, such as a cloud agent or an SSH session:** it prints a link and a short code and exits with code 2. Show the user both. They open the link on any device, their phone included, check that the page shows the same code, and approve. Then run the same command again to finish. The code works for 10 minutes.
+
+Some cloud agents can only reach hosts the user has allowed. Setup needs `docs.hydradb.com`, `dashboard.hydradb.com`, `api.hydradb.com` and the npm registry. If one is blocked, the user adds it in the agent's network settings and starts a new session.
 
 The page picks the user's workspace and creates a database named `my-first-db`. To use another one, add `--workspace <id> --database <name>` to both `login` and `init`.
 
@@ -43,7 +82,7 @@ It prints every change it makes, and leaves other settings as they are.
 | OpenClaw | `openclaw` |
 | Anything else (OpenCode, Cline, Roo, Zed, Goose, Amp, Kiro, Warp…) | `generic` |
 
-`init` ends with any steps left for the user. Most agents show a browser page the first time they use HydraDB's tools, where the user approves access. For Codex, that is `codex mcp login hydradb`, run once.
+`init` ends with any steps left for the user. Most agents show a browser page the first time they use HydraDB's tools, where the user approves access. For Codex, that is `codex mcp login hydradb`, run once. With a temporary database there is nothing to approve: the agent uses the folder's key.
 
 ## 3. Check it
 
@@ -130,11 +169,11 @@ results = client.query(database=database, collection=collection, type="all", que
 print(build_string(results))
 ```
 
-Both print the stored memory, "Our refund window is 30 days." With `--key-from-env` there is no env file to load: set `HYDRADB_DATABASE` as well, and run the file directly (`node first-query.mjs` or `python3 first_query.py`).
+Both print the stored memory, "Our refund window is 30 days." With `--key-from-env` there is no env file to load: set `HYDRADB_DATABASE` as well, and run the file directly (`node first-query.mjs` or `python3 first_query.py`). Where the agent's traffic goes through a proxy (`HTTPS_PROXY` is set), start Node.js with `NODE_USE_ENV_PROXY=1`, or it won't use the proxy.
 
 If `init` reported that it couldn't install the SDK, install it with `npm install @hydradb/sdk` or `pip install "hydradb-sdk>=2,<3"` (in a virtual environment if the system Python refuses).
 
-For documents, user-level access and more, see the [quickstart](https://docs.hydradb.com/get-started/v2/quickstart) and the [guide for writing HydraDB code](https://docs.hydradb.com/AGENTS.md).
+For documents, user-level access and more, see the [quickstart](https://docs.hydradb.com/get-started/v2/quickstart) and the [rules for code that calls the API](https://docs.hydradb.com/llms.txt).
 
 ### From a terminal
 

@@ -16,7 +16,7 @@ class DocsDiscoveryTest(unittest.TestCase):
         hidden = page_paths(navigation) - page_paths(navigation, include_hidden=False)
         self.assertEqual(expected - hidden - {"essentials/v2/connectors"}, set(links))
         self.assertEqual(len(links), len(set(links)))
-        self.assertIn("AGENTS", links)
+        self.assertNotIn("AGENTS", links)
         self.assertIn("plugins/cursor", links)
         self.assertNotIn("essentials/v2/connectors", links)
         self.assertNotIn("api-reference/v2/endpoint/sync-connector", links)
@@ -25,16 +25,34 @@ class DocsDiscoveryTest(unittest.TestCase):
             self.assertFalse(slug.startswith(("archive/", "snippets/")), slug)
 
     def test_index_and_guide_route_every_entry_point(self):
-        # An agent that lands on llms.txt or AGENTS.md must find the plugins, MCP, CLI,
-        # SelfGraph (local, no account) and the SDKs without a second index fetch.
-        for name, text in (("llms.txt", generate()), ("AGENTS.mdx", (ROOT / "AGENTS.mdx").read_text())):
-            start = text.index("Where to start")
-            first_screen = text[start:start + 1500]
-            for target in ("plugins/ecosystem", "plugins/mcp", "plugins/cli", "github.com/hydra-db/selfgraph", "api-reference/v2/sdks"):
-                with self.subTest(page=name, target=target):
-                    self.assertIn(target, first_screen)
+        # An agent that lands on llms.txt must find the plugins, MCP, CLI, SelfGraph
+        # (local, no account) and the SDKs without a second index fetch.
+        text = generate()
+        first_screen = text[text.index("## Where to start"):text.index("## Rules for code")]
+        for target in ("plugins/ecosystem", "plugins/mcp", "plugins/cli", "github.com/hydra-db/selfgraph", "api-reference/v2/sdks"):
+            with self.subTest(target=target):
+                self.assertIn(target, first_screen)
+
+    def test_agent_links_end_at_llms_txt_without_a_loop(self):
+        # These addresses redirect to llms.txt or are gone. A page that still links to
+        # one sends an agent in a circle, so nothing published may mention them.
+        retired = re.compile(
+            r"(?:docs\.hydradb\.com|\]\()/(?:AGENTS|auth\.md|skill\.md|llms-full\.txt)"
+            r"|agents\.hydradb\.com|hydradb\.com/llm\.txt"
+        )
         config = json.loads((ROOT / "docs.json").read_text())
-        self.assertNotIn("redirect to the same guide", config["markdown"]["instructions"])
+        redirects = {redirect["source"]: redirect["destination"] for redirect in config["redirects"]}
+        for source in ("/AGENTS", "/AGENTS.md"):
+            # A full URL: Mintlify adds ".md" to a relative destination of a ".md" source.
+            self.assertEqual("https://docs.hydradb.com/llms.txt", redirects[source])
+        self.assertNotIn("/llms.txt", redirects)
+        self.assertIsNone(retired.search(config["markdown"]["instructions"]))
+        for path in [*ROOT.rglob("*.mdx"), ROOT / "llms.txt", ROOT / "skill.md", *(ROOT / "get-started").rglob("*.md")]:
+            relative = path.relative_to(ROOT)
+            if any(part.startswith(".") or part in {"node_modules", "archive"} for part in relative.parts):
+                continue
+            with self.subTest(page=str(relative)):
+                self.assertIsNone(retired.search(path.read_text()))
 
     def test_each_legacy_api_page_has_the_shared_rendered_warning(self):
         config = json.loads((ROOT / "docs.json").read_text())
@@ -49,7 +67,7 @@ class DocsDiscoveryTest(unittest.TestCase):
         self.assertIn("not compatible", warning)
 
     def test_changed_pages_have_no_extra_prose_h1_or_zero_width_artifacts(self):
-        for relative in ("AGENTS.mdx", "continuity-assurance.mdx"):
+        for relative in ("continuity-assurance.mdx",):
             with self.subTest(relative=relative):
                 text = (ROOT / relative).read_text()
                 prose = re.sub(r'^```[^\n]*\n.*?^```', "", text, flags=re.M | re.S)

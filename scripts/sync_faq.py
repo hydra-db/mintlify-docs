@@ -284,8 +284,8 @@ def docs_guides_pages(docs_json_path: Path) -> list[str]:
     if not guides_tab:
         raise RuntimeError("docs.json v2 has no 'Guides' tab")
     pages = collect_pages(guides_tab.get("groups", []))
-    # De-duplicate while preserving order (AGENTS appears once; some pages
-    # could be referenced from multiple groups).
+    # De-duplicate while preserving order (some pages could be referenced from
+    # multiple groups).
     seen: set[str] = set()
     ordered: list[str] = []
     for p in pages:
