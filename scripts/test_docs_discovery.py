@@ -43,7 +43,8 @@ class DocsDiscoveryTest(unittest.TestCase):
         config = json.loads((ROOT / "docs.json").read_text())
         redirects = {redirect["source"]: redirect["destination"] for redirect in config["redirects"]}
         for source in ("/AGENTS", "/AGENTS.md"):
-            self.assertEqual("/llms.txt", redirects[source])
+            # A full URL: Mintlify adds ".md" to a relative destination of a ".md" source.
+            self.assertEqual("https://docs.hydradb.com/llms.txt", redirects[source])
         self.assertNotIn("/llms.txt", redirects)
         self.assertIsNone(retired.search(config["markdown"]["instructions"]))
         for path in [*ROOT.rglob("*.mdx"), ROOT / "llms.txt", ROOT / "skill.md", *(ROOT / "get-started").rglob("*.md")]:
