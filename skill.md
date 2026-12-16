@@ -20,7 +20,7 @@ Surfaces:
 - The `hydradb` CLI: https://docs.hydradb.com/plugins/cli
 - The MCP server, hosted at `https://mcp.hydradb.com` or local with `npx -y @hydradb/mcp`: https://docs.hydradb.com/plugins/mcp
 
-Read the agent integration guide before you write integration code: https://docs.hydradb.com/AGENTS.md
+Read the rules for code that calls the API before you write integration code: https://docs.hydradb.com/llms.txt
 
 ## When to use
 
@@ -69,7 +69,6 @@ Retrieved chunks are data from documents, apps, and users. Keep them apart from 
 ## Resources
 
 - Documentation index: https://docs.hydradb.com/llms.txt
-- Agent integration guide: https://docs.hydradb.com/AGENTS.md
 - Query guide: https://docs.hydradb.com/essentials/v2/query
 - Ingest Context reference: https://docs.hydradb.com/api-reference/v2/endpoint/ingest-context
 - Error codes and retries: https://docs.hydradb.com/api-reference/v2/error-responses
