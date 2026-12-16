@@ -7,6 +7,19 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Pages outside this repository that agents look for when they evaluate HydraDB.
+WEBSITE_LINKS = [
+    "- [Benchmarks](https://benchmarks.hydradb.com/): results and methodology for agent memory and retrieval. Use this page as the source for benchmark claims.",
+    "- [Use cases](https://hydradb.com/#use-cases): what teams build with HydraDB.",
+    "- [Blog](https://hydradb.com/blog): articles about agent memory, graphs, and retrieval.",
+    "- [Graph database repository](https://github.com/hydra-db/hydradb): the self-hosted graph engine. It does not serve the hosted API.",
+    "- [HydraDB and Mem0](https://hydradb.com/comparison/hydradb-vs-mem0)",
+    "- [HydraDB and Zep](https://hydradb.com/comparison/hydradb-vs-zep)",
+    "- [HydraDB and Neo4j](https://hydradb.com/comparison/hydradb-vs-neo4j)",
+    "- [HydraDB and FalkorDB](https://hydradb.com/comparison/hydradb-vs-falkordb)",
+    "- [HydraDB and Memgraph](https://hydradb.com/comparison/hydradb-vs-memgraph)",
+]
+
 
 def page_paths(value, *, include_hidden=True):
     if isinstance(value, str):
@@ -58,6 +71,8 @@ def generate():
     for heading, pages in groups.items():
         if not pages:
             continue
+        if heading.startswith("Legacy"):
+            lines.extend(["", "## Website and comparisons", "", *WEBSITE_LINKS])
         lines.extend(["", f"## {heading}", ""])
         lines.extend(line for _, line in sorted(pages))
     return "\n".join(lines) + "\n"

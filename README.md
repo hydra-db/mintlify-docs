@@ -49,7 +49,7 @@ python scripts/generate_llms_index.py --check
 pnpm mintlify validate
 ```
 
-When adding or removing a documentation page, regenerate the complete agent index with `python scripts/generate_llms_index.py`. Mintlify serves the root `llms.txt`; `llms-full.txt` remains Mintlify-generated. These local contract tests don't prove live indexing or authenticated vendor workflows.
+When adding or removing a documentation page, regenerate the complete agent index with `python scripts/generate_llms_index.py`. Mintlify serves the root `llms.txt`, which is the one entry point for agents. On the live site, `/llms-full.txt` and `/skill.md` redirect to it. Keep the root `skill.md`: without it, Mintlify generates one under the old project name. These local contract tests don't prove live indexing or authenticated vendor workflows.
 
 ## Content Structure
 
