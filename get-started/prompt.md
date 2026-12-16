@@ -33,7 +33,7 @@ If no temporary database is available, setup says so and points to the sign-in i
 npx -y @hydradb/setup@latest init -y --agent <id> --temporary
 ```
 
-- **What it includes:** 30 days and $25 of usage, like the free plan, with one database and 200 searches a day. Connectors and code search need an owner. Setup prints the current numbers and the exact deadline.
+- **What it includes:** 30 days, $25 of usage and the same number of searches a day as the free plan, with one database. Connectors and code search need an owner. Setup prints the current numbers and the exact deadline.
 - **Keeping it:** setup prints a claim link. The user opens it, signs in or signs up, and confirms. The database becomes a workspace in their account, with the same data and the same key. What is left of the $25 stays usable until the same date; claiming doesn't start a new credit. After that, the workspace is read-only until it has a plan.
 - **If nobody claims it:** it is deleted with its data at the deadline, and its key stops working.
 - **The claim link is private.** Anyone who has it can claim the database, so it goes to the user only, not into code, a commit, a pull request or a log.
