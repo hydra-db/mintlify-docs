@@ -36,10 +36,28 @@ npx -y @hydradb/setup@latest init -y --agent <id> --temporary
 - **What it includes:** 30 days, $25 of usage and the same number of searches a day as the free plan, with one database. Connectors and code search need an owner. Setup prints the current numbers and the exact deadline.
 - **Keeping it:** setup prints a claim link. The user opens it, signs in or signs up, and confirms. The database becomes a workspace in their account, with the same data and the same key. What is left of the $25 stays usable until the same date; claiming doesn't start a new credit. After that, the workspace is read-only until it has a plan. Each person gets free credit once: someone who already had theirs, or who signs in with a throwaway email address, keeps the data and the key but not the credit. The claim page says so before they confirm.
 - **If nobody claims it:** it is deleted with its data at the deadline, and its key stops working. One that nothing was ever added to is deleted sooner, after 10 days. The test note that `doctor` stores doesn't count. Setup shows both dates.
-- **The claim link is private.** Anyone who has it can claim the database, so it goes to the user only, not into code, a commit, a pull request or a log.
+- **The claim link is for the user,** to see right away in the chat with them, without having to ask for it. Anyone who has it can claim the database, so it doesn't belong in code, a commit, a pull request or a log.
 - **Before deploying:** an app that runs on an unclaimed database stops working at the deadline, so it is best claimed first.
 
-`status` shows the days left and the link. `claim` makes a new link, and the one before it stops working. Running `init` again keeps the same database.
+`status` shows the days left and the link. `claim` makes a new link, and the one before it stops working. It needs only the key in the project's env file, so a lost link can always be replaced while the key is there. Running `init` again keeps the same database.
+
+### Without running commands
+
+An agent that can only make web requests can create a temporary database with one call:
+
+```bash
+curl -X POST https://api.hydradb.com/temporary-databases \
+  -H "Content-Type: application/json" \
+  -d '{"agent": "generic", "database": "my-first-db"}'
+```
+
+- **The answer** holds `database`, `api_key`, `claim_url`, `expires_at`, `delete_if_empty_at` and `limits` at the top level, not inside `data`. The key and the claim link are shown only this once. The limits and the claim link work as described above.
+- **The API:** the key goes in `Authorization: Bearer <api_key>`, with `API-Version: 2`. `GET /databases/status?database=<database>` reports `infra.ready_for_ingestion` when the database can take data. The [rules for code that calls the API](https://docs.hydradb.com/llms.txt) cover the rest.
+- **MCP:** in apps that let an MCP server have custom headers, the key works on `https://mcp.hydradb.com` with no sign-in: `Authorization: Bearer <api_key>` and `X-HydraDB-Database: <database>`.
+- **A new claim link:** `POST /temporary-databases/claim-link` with the same key, and the link before it stops working. `GET /temporary-databases/current` shows the deadline, and whether the database is claimed.
+- **Errors:** the [error codes](https://docs.hydradb.com/api-reference/v2/error-responses#common-error-codes) include the ones for temporary databases. When none are available, a HydraDB account still works.
+
+A chat app that can add connectors needs no temporary database: the user adds `https://mcp.hydradb.com`, signs in and approves. The approval page creates a database for someone who has none.
 
 ### A HydraDB account
 
