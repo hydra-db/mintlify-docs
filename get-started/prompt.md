@@ -4,7 +4,7 @@ sidebarTitle: "Instructions for your agent"
 description: "Install and set up HydraDB in a project with Claude Code, Codex, Cursor or another coding agent. No account or API key needed first."
 ---
 
-HydraDB gives an app or a coding agent memory and search over documents. This page covers setup from nothing to a first query. You don't need an account or an API key to start: setup can make a temporary database right away, and a person can claim it later to keep it.
+HydraDB gives an app or a coding agent memory and search over documents. This page covers setup from nothing to a first query. You don't need an account or an API key to start: setup can make a claimable database right away, and a person can claim it later to keep it.
 
 Setup uses HydraDB's official tool, [`@hydradb/setup`](https://www.npmjs.com/package/@hydradb/setup). Its source is at https://github.com/hydra-db/hydradb-setup. It needs Node.js 18 or later and runs from the project's folder:
 
@@ -23,14 +23,16 @@ After these, the project has a database, a key and the SDK, and the coding agent
 |---|---|
 | Signed in already | It uses that account and says which one. There is no question. |
 | Not signed in, and the user is there | It stops with one question for the user: try it now without signing up, or use a HydraDB account. Each answer comes with its command. |
-| Not signed in, and nobody can answer | A temporary database is the way on: the same command with `--temporary`. The claim link then belongs in the final message to the user. |
+| Not signed in, and nobody can answer | A claimable database is the way on: the same command with `--claimable`. The claim link then belongs in the final message to the user. |
 
-If no temporary database is available, setup says so and points to the sign-in instead.
+If no claimable database is available, setup says so and points to the sign-in instead.
 
-### A temporary database
+### Claimable HydraDB
+
+A claimable database works at once, with no account. A person claims it later to keep it:
 
 ```bash
-npx -y @hydradb/setup@latest init -y --agent <id> --temporary
+npx -y @hydradb/setup@latest init -y --agent <id> --claimable
 ```
 
 - **What it includes:** 30 days, $25 of usage and the same number of searches a day as the free plan, with one database. Connectors and code search need an owner. Setup prints the current numbers and the exact deadline.
@@ -43,20 +45,20 @@ npx -y @hydradb/setup@latest init -y --agent <id> --temporary
 
 ### Without running commands
 
-An agent that can only make web requests can create a temporary database with one call:
+An agent that can only make web requests can create a claimable database with one call:
 
 ```bash
-curl -X POST https://api.hydradb.com/temporary-databases
+curl -X POST https://api.hydradb.com/databases/claimable
 ```
 
 - **The name** is `my-first-db`. For another one, send the JSON body `{"database": "<name>"}`.
 - **The answer** holds `database`, `api_key`, `claim_url`, `expires_at`, `delete_if_empty_at` and `limits` at the top level, not inside `data`. The key and the claim link are shown only this once. The limits and the claim link work as described above.
 - **The API:** the key goes in `Authorization: Bearer <api_key>`, with `API-Version: 2`. `GET /databases/status?database=<database>` reports `infra.ready_for_ingestion` when the database can take data. The [rules for code that calls the API](https://docs.hydradb.com/llms.txt) cover the rest.
 - **MCP:** in apps that let an MCP server have custom headers, the key works on `https://mcp.hydradb.com` with no sign-in: `Authorization: Bearer <api_key>` and `X-HydraDB-Database: <database>`.
-- **A new claim link:** `POST /temporary-databases/claim-link` with the same key, and the link before it stops working. `GET /temporary-databases/current` shows the deadline, and whether the database is claimed.
-- **Errors:** the [error codes](https://docs.hydradb.com/api-reference/v2/error-responses#common-error-codes) include the ones for temporary databases. When a limit is reached, the answer says when the next one can be created and gives a sign-up link: show the user both.
+- **A new claim link:** `POST /databases/claimable/link` with the same key, and the link before it stops working. `GET /databases/claimable` shows the deadline, and whether the database is claimed.
+- **Errors:** the [error codes](https://docs.hydradb.com/api-reference/v2/error-responses#common-error-codes) include the ones for claimable databases. When a limit is reached, the answer says when the next one can be created and gives a sign-up link: show the user both.
 
-A chat app that can add connectors needs no temporary database: the user adds `https://mcp.hydradb.com`, signs in and approves. The approval page creates a database for someone who has none.
+A chat app that can add connectors needs no claimable database: the user adds `https://mcp.hydradb.com`, signs in and approves. The approval page creates a database for someone who has none.
 
 ### A HydraDB account
 
@@ -99,7 +101,7 @@ It prints every change it makes, and leaves other settings as they are.
 | OpenClaw | `openclaw` |
 | Anything else (OpenCode, Cline, Roo, Zed, Goose, Amp, Kiro, Warp…) | `generic` |
 
-`init` ends with any steps left for the user. Most agents show a browser page the first time they use HydraDB's tools, where the user approves access. For Codex, that is `codex mcp login hydradb`, run once. With a temporary database there is nothing to approve: the agent uses the folder's key.
+`init` ends with any steps left for the user. Most agents show a browser page the first time they use HydraDB's tools, where the user approves access. For Codex, that is `codex mcp login hydradb`, run once. With a claimable database there is nothing to approve: the agent uses the folder's key.
 
 ## 3. Check it
 
