@@ -1,4 +1,8 @@
-# Set up HydraDB in a project
+---
+title: "Set up HydraDB with your coding agent"
+sidebarTitle: "Instructions for your agent"
+description: "Install and set up HydraDB in a project with Claude Code, Codex, Cursor or another coding agent. No account or API key needed first."
+---
 
 HydraDB gives an app or a coding agent memory and search over documents. This page covers setup from nothing to a first query. You don't need an account or an API key to start: signing in creates both.
 
@@ -14,7 +18,12 @@ After these, the project has a database, a key and the SDK, and the coding agent
 
 ## 1. Sign in
 
-`login` opens a browser page where the user signs in or signs up, then approves the connection. The approval is the user's to give. If no browser opens, the command prints the link to open instead. Open it on the same computer, because the approval comes back to the command there.
+`login` signs the user in one of two ways and picks the right one itself. The user approves once, and the approval is theirs to give.
+
+- **On the user's computer:** it opens a browser window where they sign in or sign up, then approve. There is no code. If `login` exits with code 2, the window is still waiting: once the user has approved, run the same command again. It finishes without opening another window.
+- **Where no browser can open, such as a cloud agent or an SSH session:** it prints a link and a short code and exits with code 2. Show the user both. They open the link on any device, their phone included, check that the page shows the same code, and approve. Then run the same command again to finish. The code works for 10 minutes.
+
+Some cloud agents can only reach hosts the user has allowed. Setup needs `docs.hydradb.com`, `dashboard.hydradb.com`, `api.hydradb.com` and the npm registry. If one is blocked, the user adds it in the agent's network settings and starts a new session.
 
 The page picks the user's workspace and creates a database named `my-first-db`. To use another one, add `--workspace <id> --database <name>` to both `login` and `init`.
 
@@ -130,7 +139,7 @@ results = client.query(database=database, collection=collection, type="all", que
 print(build_string(results))
 ```
 
-Both print the stored memory, "Our refund window is 30 days." With `--key-from-env` there is no env file to load: set `HYDRADB_DATABASE` as well, and run the file directly (`node first-query.mjs` or `python3 first_query.py`).
+Both print the stored memory, "Our refund window is 30 days." With `--key-from-env` there is no env file to load: set `HYDRADB_DATABASE` as well, and run the file directly (`node first-query.mjs` or `python3 first_query.py`). Where the agent's traffic goes through a proxy (`HTTPS_PROXY` is set), start Node.js with `NODE_USE_ENV_PROXY=1`, or it won't use the proxy.
 
 If `init` reported that it couldn't install the SDK, install it with `npm install @hydradb/sdk` or `pip install "hydradb-sdk>=2,<3"` (in a virtual environment if the system Python refuses).
 
