@@ -55,7 +55,7 @@ curl -X POST https://api.hydradb.com/temporary-databases \
 - **The API:** the key goes in `Authorization: Bearer <api_key>`, with `API-Version: 2`. `GET /databases/status?database=<database>` reports `infra.ready_for_ingestion` when the database can take data. The [rules for code that calls the API](https://docs.hydradb.com/llms.txt) cover the rest.
 - **MCP:** in apps that let an MCP server have custom headers, the key works on `https://mcp.hydradb.com` with no sign-in: `Authorization: Bearer <api_key>` and `X-HydraDB-Database: <database>`.
 - **A new claim link:** `POST /temporary-databases/claim-link` with the same key, and the link before it stops working. `GET /temporary-databases/current` shows the deadline, and whether the database is claimed.
-- **Errors:** the [error codes](https://docs.hydradb.com/api-reference/v2/error-responses#common-error-codes) include the ones for temporary databases. When none are available, a HydraDB account still works.
+- **Errors:** the [error codes](https://docs.hydradb.com/api-reference/v2/error-responses#common-error-codes) include the ones for temporary databases. When a limit is reached, the answer says when the next one can be created and gives a sign-up link: show the user both.
 
 A chat app that can add connectors needs no temporary database: the user adds `https://mcp.hydradb.com`, signs in and approves. The approval page creates a database for someone who has none.
 
