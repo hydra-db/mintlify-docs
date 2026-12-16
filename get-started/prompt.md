@@ -46,11 +46,10 @@ npx -y @hydradb/setup@latest init -y --agent <id> --temporary
 An agent that can only make web requests can create a temporary database with one call:
 
 ```bash
-curl -X POST https://api.hydradb.com/temporary-databases \
-  -H "Content-Type: application/json" \
-  -d '{"agent": "generic", "database": "my-first-db"}'
+curl -X POST https://api.hydradb.com/temporary-databases
 ```
 
+- **The name** is `my-first-db`. For another one, send the JSON body `{"database": "<name>"}`.
 - **The answer** holds `database`, `api_key`, `claim_url`, `expires_at`, `delete_if_empty_at` and `limits` at the top level, not inside `data`. The key and the claim link are shown only this once. The limits and the claim link work as described above.
 - **The API:** the key goes in `Authorization: Bearer <api_key>`, with `API-Version: 2`. `GET /databases/status?database=<database>` reports `infra.ready_for_ingestion` when the database can take data. The [rules for code that calls the API](https://docs.hydradb.com/llms.txt) cover the rest.
 - **MCP:** in apps that let an MCP server have custom headers, the key works on `https://mcp.hydradb.com` with no sign-in: `Authorization: Bearer <api_key>` and `X-HydraDB-Database: <database>`.
