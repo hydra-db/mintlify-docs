@@ -173,7 +173,7 @@ Both print the stored memory, "Our refund window is 30 days." With `--key-from-e
 
 If `init` reported that it couldn't install the SDK, install it with `npm install @hydradb/sdk` or `pip install "hydradb-sdk>=2,<3"` (in a virtual environment if the system Python refuses).
 
-For documents, user-level access and more, see the [quickstart](https://docs.hydradb.com/get-started/v2/quickstart) and the [guide for writing HydraDB code](https://docs.hydradb.com/AGENTS.md).
+For documents, user-level access and more, see the [quickstart](https://docs.hydradb.com/get-started/v2/quickstart) and the [rules for code that calls the API](https://docs.hydradb.com/llms.txt).
 
 ### From a terminal
 
