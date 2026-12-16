@@ -34,8 +34,8 @@ npx -y @hydradb/setup@latest init -y --agent <id> --temporary
 ```
 
 - **What it includes:** 30 days, $25 of usage and the same number of searches a day as the free plan, with one database. Connectors and code search need an owner. Setup prints the current numbers and the exact deadline.
-- **Keeping it:** setup prints a claim link. The user opens it, signs in or signs up, and confirms. The database becomes a workspace in their account, with the same data and the same key. What is left of the $25 stays usable until the same date; claiming doesn't start a new credit. After that, the workspace is read-only until it has a plan.
-- **If nobody claims it:** it is deleted with its data at the deadline, and its key stops working.
+- **Keeping it:** setup prints a claim link. The user opens it, signs in or signs up, and confirms. The database becomes a workspace in their account, with the same data and the same key. What is left of the $25 stays usable until the same date; claiming doesn't start a new credit. After that, the workspace is read-only until it has a plan. Each person gets free credit once: someone who already had theirs, or who signs in with a throwaway email address, keeps the data and the key but not the credit. The claim page says so before they confirm.
+- **If nobody claims it:** it is deleted with its data at the deadline, and its key stops working. One that nothing was ever added to is deleted sooner, after 10 days. The test note that `doctor` stores doesn't count. Setup shows both dates.
 - **The claim link is private.** Anyone who has it can claim the database, so it goes to the user only, not into code, a commit, a pull request or a log.
 - **Before deploying:** an app that runs on an unclaimed database stops working at the deadline, so it is best claimed first.
 
