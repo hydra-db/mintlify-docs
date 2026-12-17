@@ -45,12 +45,12 @@ npx -y @hydradb/setup@latest doctor
 
 ### What the Claude Code plugin saves
 
-For Claude Code on your own computer, setup also installs the [HydraDB plugin](https://docs.hydradb.com/plugins/claude-code.md). In this project, the plugin saves your conversations and your Markdown files to your database, so that Claude can recall them later. It saves nothing in projects that have no HydraDB key.
+For Claude Code on your own computer, setup also installs the [HydraDB plugin](https://docs.hydradb.com/plugins/claude-code.md). In this project, the plugin saves your conversations and your Markdown files to your database, so that Claude can recall them later. It also sends each prompt you write to your database as a search, to find what is relevant. It does nothing in projects that have no HydraDB key.
 
 It is your choice. If you don't want this, add a file called `.hydradb-plugin.json` to the project before you restart Claude Code:
 
 ```json
-{ "captureMode": "off", "autoIngest": false }
+{ "captureMode": "off", "autoIngest": false, "autoRecall": false }
 ```
 
 ### Use your HydraDB account instead
