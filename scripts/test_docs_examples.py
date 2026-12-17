@@ -151,6 +151,12 @@ SPEC_ONLY = {
     ("GET", "/byog/collections"), ("DELETE", "/byog/collections"), ("POST", "/byog/query"),
 }
 
+# Operations the SDKs have no method for (`x-fern-ignore` in the API's spec): a
+# client starts from a key, and these create one. Their pages show cURL only.
+NO_SDK_METHOD = {
+    ("POST", "/databases/claimable"), ("GET", "/databases/claimable"), ("POST", "/databases/claimable/link"),
+}
+
 
 def binding(page):
     """Return (METHOD, path template) for an endpoint page, or None."""
@@ -436,7 +442,7 @@ class PythonExamples(unittest.TestCase):
         self.assertGreaterEqual(ran, 90)
         # Every endpoint page has a Python request example that calls its endpoint,
         # and nearly all of them were answered with the page's documented response.
-        endpoints = [page for page in V2_PAGES if binding(page)]
+        endpoints = [page for page in V2_PAGES if binding(page) and binding(page) not in NO_SDK_METHOD]
         self.assertEqual(len(endpoints), self.bound_examples)
         # Pages with no <ResponseExample> show the response Mintlify renders from the spec.
         without_example = sum(1 for page in endpoints if "<ResponseExample>" not in page.read_text())
@@ -526,6 +532,8 @@ class EndpointPages(unittest.TestCase):
             return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
         for page in self.PAGES:
+            if binding(page) in NO_SDK_METHOD:
+                continue
             example = section(page, "RequestExample")
             python = re.search(r"```python[^\n]*\n(.*?)```", example, re.S)
             typescript = re.search(r"```typescript[^\n]*\n(.*?)```", example, re.S)
@@ -597,7 +605,8 @@ class JsonAndCurlExamples(unittest.TestCase):
         template, op = operation(method, path)
         if "AUTH[@]" not in command:  # The quickstart keeps both headers in a shell array.
             self.assertIn("API-Version: 2", command)
-            self.assertIn("Authorization: Bearer", command)
+            # An operation with no `security` in the spec is called without a key.
+            self.assertEqual(bool(op.get("security")), "Authorization: Bearer" in command)
         form_fields = re.findall(r"(?:-F|--form) ['\"]?(\w+)=", command)
         schema = request_schema(op, "multipart/form-data" if form_fields else "application/json")
         if app_knowledge_acl and template == "/context/ingest":

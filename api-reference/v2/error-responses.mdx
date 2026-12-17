@@ -41,10 +41,11 @@ The HTTP status tells you the class of failure; the error code tells you what to
 |---|---|---|
 | `400` | Invalid parameters or malformed request | No |
 | `401` | Missing, expired, or invalid API key | No |
-| `402` | Your plan does not allow the request | No. Upgrade |
+| `402` | The workspace's plan or credit does not allow the request. See [Billing refusals](#billing-refusals) | No. A daily limit clears at `detail.resets_at`; the rest need an upgrade |
 | `403` | Authenticated, but not permitted for the resource, or the plan's database limit is reached | No |
 | `404` | Database, source, memory, or related resource was not found | No |
 | `409` | Conflict: the database already exists, a source is still indexing when you delete it, or a schema field conflicts | Only `SOURCE_PROCESSING`, after `Retry-After` |
+| `410` | The endpoint was retired, or the claimable database was deleted | No |
 | `413` | Request body or upload too large | No |
 | `415` | Unsupported `Content-Type`, such as a `POST /context/ingest` body that is neither a multipart form nor JSON | No |
 | `422` | Well-formed request that failed validation, or a query sent before the database finished provisioning | Only `TENANT_INFRA_NOT_READY`, once the database is ready |
@@ -58,7 +59,10 @@ The HTTP status tells you the class of failure; the error code tells you what to
 |---|---|---|
 | `INVALID_INPUT` | `400` | The default for a bad request: a required parameter is missing, malformed, or mutually incompatible with another parameter. Also used for `413` and `415`. |
 | `UNAUTHORIZED` | `401` | The `Authorization: Bearer <your_api_key>` header is missing or invalid. |
-| `PAYMENT_REQUIRED` | `402` | A plan limit refused the write. |
+| `PLAN_LIMITED` | `402` | The workspace is read-only or suspended, so the call was refused. See [Billing refusals](#billing-refusals). |
+| `DAILY_LIMIT` | `402` | The workspace is on free credit and used today's allowance for this call. See [Billing refusals](#billing-refusals). |
+| `DAILY_READ_LIMIT` | `402` | The workspace is read-only and used today's reads. See [Billing refusals](#billing-refusals). |
+| `PAYMENT_REQUIRED` | `402` | The plan's number of connectors is reached. Upgrade to add more. |
 | `FREE_PLAN_DEPRECATED` | `402` | The organization is on the deprecated Free plan. The message and `detail.upgrade_url` carry the upgrade link. |
 | `FORBIDDEN` | `403` | The API key is valid but does not have access to the requested route or resource, or the plan's database limit prevents the operation. |
 | `DATABASE_ALREADY_EXISTS` | `409` | `POST /databases` received a `database` (formerly `tenant_id`) that is already in use. |
@@ -67,14 +71,19 @@ The HTTP status tells you the class of failure; the error code tells you what to
 | `SOURCE_PROCESSING` | `409` | `DELETE /context` hit a source that is still indexing. Retry after `Retry-After`. |
 | `VALIDATION_ERROR` | `400` or `422` | A field has an invalid value. Query filter errors return `400`. |
 | `TENANT_INFRA_NOT_READY` | `422` | `POST /query` reached a database that is still provisioning. Poll [Database Status](/api-reference/v2/endpoint/database-status) until `ready_for_ingestion` is `true`, then retry. |
+| `BYOG_DATABASE` | `400` | The database was created with `POST /byog/databases`, so it only answers the `/byog` endpoints. |
 | `CORPUS_TYPE_UNSUPPORTED` | `400` | The `type` value does not fit this endpoint or database, for example `type: "all"` on ingest. |
 | `CLAIM_REQUIRED` | `403` | The database is claimable and has no owner yet. Connectors, webhooks, and stored credentials need someone to claim it first. |
 | `CLAIM_EMAIL_MISMATCH` | `403` | The claim link was made for another email address. Sign in with that address, or use the API key to make a link for the right one. |
-| `CLAIMABLE_DATABASE_EXPIRED` | `401` | The database was deleted because nobody claimed it. `detail.deleted_empty` is `true` if nothing had been added to it. |
+| `DATABASE_ALREADY_CLAIMED` | `409` | [Create Claim Link](/api-reference/v2/endpoint/create-claim-link) was called for a database that has an owner, so it needs no link. |
+| `NOT_A_CLAIMABLE_DATABASE` | `404` | A `/databases/claimable` call used the key of an ordinary workspace. |
+| `CLAIMABLE_DATABASE_EXPIRED` | `401` or `410` | The database was deleted because nobody claimed it. `detail.deleted_empty` is `true` if nothing had been added to it. |
 | `CLAIMABLE_DATABASES_FULL` | `429` | A limit on new claimable databases is reached. `detail.limit` says which one, `detail.resets_at` says when the next one can be created (absent if that is not known), and `detail.sign_up_url` is where to sign up for a free account instead. |
 | `CLAIMABLE_DATABASES_OFF` | `404` | Claimable databases are not offered right now. Use a HydraDB account. |
 | `RATE_LIMITED` | `429` | The API key exceeded its current rate limit. |
 | `INTERNAL_ERROR` | `500` | HydraDB hit an unexpected server-side error. A rare auth-layer failure reports `INTERNAL_SERVER_ERROR` instead. |
+| `ENDPOINT_RETIRED` | `410` | The endpoint was removed. The message and the `Link` header name its replacement. |
+| `SERVER_BUSY` | `503` | The server is at capacity. Retry after `Retry-After`. |
 | `SERVICE_UNAVAILABLE` | `503` | A dependency is temporarily unavailable or the service is under load. |
 
 Endpoint pages list the most common codes for that operation. New codes may be added over time, so handle unknown `error.code` values gracefully.
@@ -82,6 +91,58 @@ Endpoint pages list the most common codes for that operation. New codes may be a
 `PATCH /databases/{database}/metadata-schema` currently returns `INTERNAL_ERROR` for its `400` and `409` errors too, so branch on the HTTP status there.
 
 For deprecated route and field behavior, see [Migrating from tenant fields](/essentials/v2/databases-and-collections#7-migrating-from-the-legacy-tenant-and-sub-tenant-fields).
+
+## Billing refusals
+
+A `402` means the workspace's plan or credit refused the call. Nothing was changed. The SDKs don't retry it, and neither should your code: show the person the message and stop.
+
+| Code | When | What clears it |
+|---|---|---|
+| `PLAN_LIMITED` | The workspace is read-only because its credit is used up, has expired, or was never granted, or because a paid plan ended. Calls that add or change content are refused. Searching still works within a daily limit, and listing and deleting stay open. A suspended workspace is refused every call. | An upgrade at `detail.upgrade_url` |
+| `DAILY_LIMIT` | The workspace is on free credit and used today's allowance for this call. | Waiting until `detail.resets_at` (midnight UTC), or an upgrade |
+| `DAILY_READ_LIMIT` | The workspace is read-only and used today's reads. | Waiting until `detail.resets_at` (midnight UTC), or an upgrade |
+
+The facts are in the top-level `detail` object, next to `error`:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "DAILY_LIMIT",
+    "message": "This workspace has used today's starter-credit allowance for this call. It resets at 2026-12-18T00:00:00Z. Upgrade to remove the daily limit: https://app.hydradb.com/upgrade"
+  },
+  "meta": {
+    "request_id": "9d13aef4-02f4-4e73-8c62-4c2601d04f9d",
+    "latency_ms": 4.8
+  },
+  "detail": {
+    "success": false,
+    "message": "This workspace has used today's starter-credit allowance for this call. It resets at 2026-12-18T00:00:00Z. Upgrade to remove the daily limit: https://app.hydradb.com/upgrade",
+    "error_code": "DAILY_LIMIT",
+    "upgrade_url": "https://app.hydradb.com/upgrade",
+    "state": "credit",
+    "counter": "queries",
+    "limit": 1000,
+    "used": 1000,
+    "resets_at": "2026-12-18T00:00:00Z"
+  }
+}
+```
+
+| Field | Present on | Description |
+|---|---|---|
+| `detail.upgrade_url` | All three | Where to upgrade. Absent for a claimable database. |
+| `detail.state` | All three | `credit` (on free credit), `limited` (read-only), or `blocked` (suspended). |
+| `detail.reason` | `PLAN_LIMITED` | Why: `credit_exhausted`, `credit_expired`, `credit_lapsed` (a paid plan ended), `no_credit`, `revoked` (suspended), or `claimable_credit_used`. |
+| `detail.counter` | The daily limits | What ran out: `queries`, `thinking`, `code_search`, or `reads`. |
+| `detail.limit` | The daily limits | Calls allowed a day. `0` means the call is not included at all. |
+| `detail.used` | The daily limits | Calls used today. |
+| `detail.resets_at` | The daily limits | When the allowance starts again. |
+
+- **Thinking mode has its own allowance.** Past it, a query with `mode: "thinking"` returns `DAILY_LIMIT`, and a query with `mode: "auto"` runs in fast mode instead.
+- **A claimable database that nobody claimed yet** gets the same codes, with `detail.claimable: true` and `detail.expires_at`, and no `upgrade_url`. Someone has to [claim it](/api-reference/v2/endpoint/create-claim-link) before it can have a plan. It includes 1,000 searches a day, 100 of them in thinking mode.
+- **An upload can be refused in part.** When the credit runs out partway through a request, the refused sources carry `error_code: "PLAN_LIMITED"` in the ingest response, and the others are processed.
 
 ## Ingestion error codes
 
