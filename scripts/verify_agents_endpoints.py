@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 # Live, but not part of the published OpenAPI spec.
-UNPUBLISHED = {"/temporary-databases"}
+UNPUBLISHED = {"/databases/claimable"}
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head"}
 
