@@ -14,8 +14,11 @@ class DocsDiscoveryTest(unittest.TestCase):
         expected = {path.relative_to(ROOT).with_suffix("").as_posix() for path in ROOT.rglob("*.mdx") if not any(part.startswith(".") or part in {"node_modules", "archive", "snippets"} for part in path.relative_to(ROOT).parts)}
         navigation = config["navigation"]["versions"]
         hidden = page_paths(navigation) - page_paths(navigation, include_hidden=False)
-        self.assertEqual(expected - hidden - {"essentials/v2/connectors"}, set(links))
-        self.assertEqual(len(links), len(set(links)))
+        versions = {version["version"]: page_paths(version) for version in navigation}
+        legacy = versions["v1"] - versions["v2"] - {"continuity-assurance"}
+        self.assertEqual(expected - hidden - legacy - {"essentials/v2/connectors"}, set(links))
+        listed = re.findall(r'^- \[.*\]\(https://docs\.hydradb\.com/([^\s)]+)\.md\)$', generate(), re.M)
+        self.assertEqual(sorted(set(links)), sorted(listed))
         self.assertNotIn("AGENTS", links)
         self.assertIn("plugins/cursor", links)
         self.assertNotIn("essentials/v2/connectors", links)
@@ -46,13 +49,44 @@ class DocsDiscoveryTest(unittest.TestCase):
             # A full URL: Mintlify adds ".md" to a relative destination of a ".md" source.
             self.assertEqual("https://docs.hydradb.com/llms.txt", redirects[source])
         self.assertNotIn("/llms.txt", redirects)
-        self.assertIsNone(retired.search(config["markdown"]["instructions"]))
+        # Mintlify prints this setting on every page under "Agent Instructions". Some
+        # agents refuse a page that seems to give them orders, so it stays unset.
+        self.assertNotIn("instructions", config.get("markdown", {}))
         for path in [*ROOT.rglob("*.mdx"), ROOT / "llms.txt", ROOT / "skill.md", *(ROOT / "get-started").rglob("*.md")]:
             relative = path.relative_to(ROOT)
             if any(part.startswith(".") or part in {"node_modules", "archive"} for part in relative.parts):
                 continue
             with self.subTest(page=str(relative)):
                 self.assertIsNone(retired.search(path.read_text()))
+
+    def test_setup_guide_reads_as_documentation_and_is_complete(self):
+        # hydradb-setup, the dashboard and hydradb.com all send agents to this page.
+        guide = (ROOT / "get-started/prompt.md").read_text()
+        self.assertIsNone(re.search(
+            r"you are (?:a|an|the) |follow these (?:steps|instructions)|you must|your user|instructions for (?:your|the) agent|(?:show|tell|give|ask) (?:the|your) user",
+            guide, re.I))
+        self.assertIn("https://github.com/hydra-db/hydradb-setup", guide)
+        self.assertIn("--key-from-env", guide)
+        self.assertIn("await client.query(", guide)
+        # The ids that `init --agent` takes.
+        for agent in ("claude-code", "codex", "cursor", "vscode", "copilot-cli", "copilot-agent", "windsurf", "gemini", "openclaw", "generic"):
+            with self.subTest(agent=agent):
+                self.assertIn(f"`{agent}`", guide)
+
+    def test_links_to_a_section_of_the_setup_guide_exist(self):
+        # The other link checks skip this page, because it is .md and not .mdx.
+        guide = (ROOT / "get-started/prompt.md").read_text()
+        sections = {
+            re.sub(r"[^a-z0-9 -]", "", heading.lower()).strip().replace(" ", "-")
+            for heading in re.findall(r"^#+ (.+)$", re.sub(r"^```.*?^```", "", guide, flags=re.M | re.S), re.M)
+        }
+        for path in [*ROOT.rglob("*.mdx"), ROOT / "llms.txt", ROOT / "get-started/prompt.md"]:
+            if any(part.startswith(".") or part in {"node_modules", "archive"} for part in path.relative_to(ROOT).parts):
+                continue
+            pattern = r"get-started/prompt(?:\.md)?#([a-z0-9-]+)" + (r"|\]\(#([a-z0-9-]+)\)" if path.name == "prompt.md" else "")
+            for match in re.finditer(pattern, path.read_text()):
+                with self.subTest(page=path.name, link=match[0]):
+                    self.assertIn(match[1] or match[2], sections)
 
     def test_each_legacy_api_page_has_the_shared_rendered_warning(self):
         config = json.loads((ROOT / "docs.json").read_text())

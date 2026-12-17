@@ -20,6 +20,21 @@ WEBSITE_LINKS = [
     "- [HydraDB and Memgraph](https://hydradb.com/comparison/hydradb-vs-memgraph)",
 ]
 
+# One line per task. Each points to the one page that has the details, so a fact
+# such as a limit is written in one place only.
+WHERE_TO_START = [
+    "- Set up HydraDB in a project or coding agent, with no account needed first: https://docs.hydradb.com/get-started/prompt.md",
+    "- Only web requests, no commands: [Create Claimable Database](https://docs.hydradb.com/api-reference/v2/endpoint/create-claimable-database.md) returns a database, a key and a claim link for the user.",
+    "- Application code: the rules below, then the [Quickstart](https://docs.hydradb.com/get-started/v2/quickstart.md) and the [SDKs](https://docs.hydradb.com/api-reference/v2/sdks.md).",
+    "- A chat app or any MCP client: [MCP server](https://docs.hydradb.com/plugins/mcp.md) at `https://mcp.hydradb.com`.",
+    "- Automatic memory for a coding agent: [Plugins](https://docs.hydradb.com/plugins/ecosystem.md).",
+    "- Terminal and scripts: [CLI](https://docs.hydradb.com/plugins/cli.md).",
+    "- A local knowledge graph, without the hosted service: [SelfGraph](https://github.com/hydra-db/selfgraph).",
+]
+
+# One link in place of every v1 page, so nobody builds on them by accident.
+LEGACY = "The v1 pages are not maintained and do not work with current SDKs: [v1 API reference](https://docs.hydradb.com/api-reference)."
+
 # The rules an agent needs before it writes code against the hosted API. Each one
 # is stated in full on the page it links to.
 CODE_RULES = [
@@ -60,7 +75,7 @@ def generate():
     versions = {version["version"]: page_paths(version) for version in navigation}
     hidden = page_paths(navigation) - page_paths(navigation, include_hidden=False)
     legacy = versions["v1"] - versions["v2"] - {"continuity-assurance"}
-    groups = {"Current v2 documentation": [], "Integration details": [], "Site information": [], "Legacy v1 reference (not maintained)": []}
+    groups = {"Current v2 documentation": [], "Integration details": [], "Site information": []}
     for directory, subdirs, files in os.walk(ROOT):
         subdirs[:] = sorted(name for name in subdirs if not name.startswith(".") and name not in {"node_modules", "archive", "snippets"})
         for filename in sorted(files):
@@ -76,7 +91,7 @@ def generate():
             title = title.group(1) if title else slug
             title = title.replace("[", "\\[").replace("]", "\\]")
             if slug in legacy:
-                group = "Legacy v1 reference (not maintained)"
+                continue
             elif slug in versions["v2"] or "/v2/" in slug:
                 group = "Current v2 documentation"
             elif slug.startswith("plugins/"):
@@ -84,14 +99,20 @@ def generate():
             else:
                 group = "Site information"
             groups[group].append((slug, f"- [{title}](https://docs.hydradb.com/{slug}.md)"))
-    lines = ["# HydraDB Documentation", "", "> Documentation for HydraDB's supported v2 API, SDKs, integrations, and cookbooks. Legacy v1 pages are listed separately and aren't compatible with current SDK installs.", "", "This is the one entry point for agents: where to start for each task, the rules for code that calls the API, and every documentation page.", "", "## Where to start", "", "- Set up HydraDB with a coding agent, even with no account yet: have the agent follow https://docs.hydradb.com/get-started/prompt.md, which runs `npx -y @hydradb/setup@latest`. An agent can start at once on a claimable database, with no sign-up, and the user claims it later to keep it.", "- An agent that can only make web requests: `POST https://api.hydradb.com/databases/claimable`, with no body, creates a claimable database. Optionally send `{\"email\": \"<the user's address>\"}`, if they gave one: they get the claim link by email too, and only they can claim it. The answer holds `database`, `api_key`, `claim_url`, and `message` at the top level, not inside `data`. The key and the link are shown only once. `message` is for the user, to see right away as it is: it holds the claim link, which they open to keep the database. The key and the link do not belong in code or logs. Limits, MCP, and a new claim link: https://docs.hydradb.com/get-started/prompt.md#without-running-commands", "- Memory for a coding agent (Claude Code, Codex, Cursor, OpenCode and others): [Plugins](https://docs.hydradb.com/plugins/ecosystem). Needs a HydraDB API key.", "- Any MCP client, or a chat app with connectors: [MCP server](https://docs.hydradb.com/plugins/mcp) at `https://mcp.hydradb.com`. The user signs in, with no key and no database needed first. An API key, also a claimable database's, works through headers.", "- Terminal and scripts: [CLI](https://docs.hydradb.com/plugins/cli). Needs a HydraDB API key.", "- A local knowledge graph with no account: [SelfGraph](https://github.com/hydra-db/selfgraph), the open-source graph SDK (`uv tool install \"selfgraph[mcp,kuzu]\"`, then `selfgraph install`).", "- Application code against the hosted API: the rules below, the [Quickstart](https://docs.hydradb.com/get-started/v2/quickstart), and the [SDKs](https://docs.hydradb.com/api-reference/v2/sdks).", "", "## Rules for code that calls the API", "", *CODE_RULES]
+    lines = [
+        "# HydraDB Documentation", "",
+        "> Documentation for HydraDB's supported v2 API, SDKs, integrations, and cookbooks.", "",
+        "This is the one entry point for agents: where to start for each task, the rules for code that calls the API, and every documentation page.", "",
+        "## Where to start", "", *WHERE_TO_START, "",
+        "## Rules for code that calls the API", "", *CODE_RULES,
+    ]
     for heading, pages in groups.items():
         if not pages:
             continue
-        if heading.startswith("Legacy"):
-            lines.extend(["", "## Website and comparisons", "", *WEBSITE_LINKS])
         lines.extend(["", f"## {heading}", ""])
         lines.extend(line for _, line in sorted(pages))
+    lines.extend(["", "## Website and comparisons", "", *WEBSITE_LINKS])
+    lines.extend(["", "## Legacy v1", "", LEGACY])
     return "\n".join(lines) + "\n"
 
 
