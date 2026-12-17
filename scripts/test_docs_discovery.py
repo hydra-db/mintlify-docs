@@ -90,6 +90,8 @@ class DocsDiscoveryTest(unittest.TestCase):
         # Both ways to get a database are in step 1: the request, then the setup tool.
         step_1 = page[page.index("## 1. "):page.index("## 2. ")]
         self.assertLess(step_1.index("/databases/claimable"), step_1.index("init -y --agent <id> --claimable"))
+        # Cloud agents that block HydraDB stop at this step, so the way out is here.
+        self.assertIn("`*.hydradb.com`", step_1)
         self.assertLess(len(page.split()), 850)
         # A wait without an end hangs the agent when the database is gone.
         self.assertNotRegex(page, r"(?m)^\s*(?:until|while) ")
