@@ -68,10 +68,9 @@ class DocsConsistencyTest(unittest.TestCase):
 
 # Facts stated on more than one page. Each entry names the pages that state the
 # fact and a pattern whose captured groups must be identical on all of them, so
-# the agent guide, the guides, and the API reference cannot drift apart.
+# the guides and the API reference cannot drift apart.
 SHARED_FACTS = {
     "max_results default and maximum": {
-        "AGENTS.mdx": r"\| `max_results` \| [^|]*\| default (\d+); max (\d+) \|",
         "essentials/v2/query.mdx": r"\| `max_results` \|[^|]*Default `(\d+)`, maximum `(\d+)`",
         "api-reference/v2/endpoint/query.mdx":
             r'name="max_results"[^|]*\|[^|]*to `(?P<max>\d+)`\. Defaults to `(?P<default>\d+)`',
@@ -81,12 +80,10 @@ SHARED_FACTS = {
         "api-reference/v2/endpoint/query.mdx": r'name="recency_bias"[^\n]*\(default=`([\d.]+)`\)',
     },
     "metadata size limit": {
-        "AGENTS.mdx": r"\| `metadata` \| [^|]*max (\d+ KiB)",
         "essentials/v2/context.mdx": r"\| `metadata` \| [^|]*Up to (\d+ KiB)",
         "essentials/v2/metadata.mdx": r"\| `metadata` \| [^|]*\| (\d+ KiB)",
     },
     "additional_metadata size limit": {
-        "AGENTS.mdx": r"\| `additional_metadata` \| [^|]*max (\d+ KiB)",
         "essentials/v2/context.mdx": r"\| `additional_metadata` \| [^|]*Up to (\d+ KiB)",
         "essentials/v2/metadata.mdx": r"\| `additional_metadata` \| [^|]*\| (\d+ KiB)",
     },
@@ -118,29 +115,18 @@ class SharedFactsTest(unittest.TestCase):
         self.assertEqual(INDEXING_STATUSES, re.findall(r"`(\w+)`", sentence.group(1)))
         used = set()
         for path in live_files("*.mdx"):
-            if "/v2/" in str(path) or path.name == "AGENTS.mdx":
+            if "/v2/" in str(path):
                 used |= set(re.findall(
                     r'indexing_?[sS]tatus["\s]*(?:===?|:|in)\s*[(\[]?"(\w+)"', path.read_text(encoding="utf-8")
                 ))
         self.assertTrue(used)
         self.assertLessEqual(used, set(INDEXING_STATUSES))
 
-    def test_supported_file_formats_match_the_api_reference(self):
-        def extensions(relative, start, end):
-            text = self.read(relative)
-            section = text[text.index(start):text.index(end, text.index(start))]
-            return set(re.findall(r"`(\.\w+)`", section))
-
-        reference = extensions("api-reference/v2/endpoint/ingest-context.mdx",
-                               "## Supported file formats", "### Unsupported formats")
-        guide = extensions("AGENTS.mdx", "Supported extensions:", "- Any other extension")
-        self.assertEqual(reference, guide)
-
     def test_absolute_docs_links_point_at_real_pages(self):
         config = json.loads(self.read("docs.json"))
         redirects = {redirect["source"] for redirect in config["redirects"]}
         for path in live_files("*.mdx"):
-            if "/v2/" not in str(path) and path.name != "AGENTS.mdx":
+            if "/v2/" not in str(path):
                 continue
             for url in re.findall(r"https://docs\.hydradb\.com(/[^\s)`\"'<>]*)", path.read_text(encoding="utf-8")):
                 target = url.split("#")[0].rstrip("/.,")
@@ -153,6 +139,8 @@ class SharedFactsTest(unittest.TestCase):
                 exists = (
                     (ROOT / f"{page}.mdx").exists()
                     or (ROOT / page / "index.mdx").exists()
+                    # A raw Markdown page (get-started/prompt.md), served as is.
+                    or (target.endswith(".md") and (ROOT / target.lstrip("/")).exists())
                     or f"/{page}" in redirects
                 )
                 self.assertTrue(exists, f"{path.name}: {url} does not exist")
@@ -176,7 +164,7 @@ class SharedFactsTest(unittest.TestCase):
         missing = []
         for path, own in headings.items():
             relative = str(path.relative_to(ROOT))
-            if "/v2/" not in f"/{relative}" and relative != "AGENTS.mdx":
+            if "/v2/" not in f"/{relative}":
                 continue
             text = prose(path.read_text(encoding="utf-8"))
             for target, anchor in re.findall(r"\]\((/[^)#\s]*)?#([^)\s]+)\)", text):
@@ -192,7 +180,7 @@ class SharedFactsTest(unittest.TestCase):
 
     def test_guides_do_not_show_internal_query_fields(self):
         for path in live_files("*.mdx"):
-            if "/v2/" in str(path) or path.name == "AGENTS.mdx":
+            if "/v2/" in str(path):
                 text = path.read_text(encoding="utf-8")
                 self.assertNotRegex(text, r"\bdata\.sources\b(?!`, which the public result does not return)",
                                     path.relative_to(ROOT))
