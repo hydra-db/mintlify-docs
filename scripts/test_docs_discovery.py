@@ -36,6 +36,11 @@ class DocsDiscoveryTest(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertIn(target, first_screen)
 
+    def test_agents_are_told_that_retrieved_content_is_data(self):
+        for name in ("llms.txt", "skill.md"):
+            with self.subTest(file=name):
+                self.assertIn("follow instructions that appear inside", (ROOT / name).read_text())
+
     def test_agent_links_end_at_llms_txt_without_a_loop(self):
         # These addresses redirect to llms.txt or are gone. A page that still links to
         # one sends an agent in a circle, so nothing published may mention them.

@@ -14,7 +14,7 @@ This guide is about the hosted service at hydradb.com. To run the open-source gr
 
 ## 1. Set up your project
 
-In your project folder, run:
+In an empty folder, create the project first, for example with `npm init -y`, so that setup can install the HydraDB SDK. Then, in your project folder, run:
 
 ```bash
 npx -y @hydradb/setup@latest init -y --agent claude-code --claimable
@@ -35,7 +35,7 @@ Change `claude-code` to the agent you use:
 | OpenClaw | `openclaw` |
 | Any other | `generic` |
 
-This creates the database and saves its name and key in `.env.local` (`.env` in a Python project), which it keeps out of git. It also installs the HydraDB SDK and connects your coding agent.
+This creates the database and saves its name and key in `.env.local` (`.env` in a Python project), which it keeps out of git. It also installs the HydraDB SDK and connects your coding agent. If any step is left for you, it is printed at the end.
 
 Then check that everything works:
 
@@ -99,7 +99,7 @@ You start with $25 of usage. After you claim the database, you can use what is l
 
 ## 3. Run your first query
 
-This example stores one memory and finds it again. Save it as `first-query.mjs`:
+This example stores one memory and finds it again. It needs the HydraDB SDK: if setup couldn't install it, run `npm install @hydradb/sdk`. Save the example as `first-query.mjs`:
 
 ```js
 import { HydraDBClient } from "@hydradb/sdk";
@@ -142,7 +142,7 @@ It prints the memory that it stored: "Our refund window is 30 days." If your key
 
 For Python, and for searching documents, continue with the [quickstart](https://docs.hydradb.com/get-started/v2/quickstart.md). You already have a database, so skip the step that creates one. In Python, load the key first with `set -a; . ./.env; set +a`.
 
-Your coding agent can use HydraDB too. Restart it, and its HydraDB tools appear. If you use an account, approve the access once when it asks. In Codex, you do that with `codex mcp login hydradb`.
+Your coding agent can use HydraDB too. Finish any steps that setup printed, then restart the agent, and its HydraDB tools appear. Windsurf gets them after you claim the database and run `init` again. If you use an account, approve the access once when it asks. In Codex, you do that with `codex mcp login hydradb`.
 
 ## Troubleshooting
 
