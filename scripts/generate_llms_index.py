@@ -23,8 +23,8 @@ WEBSITE_LINKS = [
 # One line per task. Each points to the one page that has the details, so a fact
 # such as a limit is written in one place only.
 WHERE_TO_START = [
-    "- Set up HydraDB in a project or coding agent, with no account needed first: https://docs.hydradb.com/agents.md - the longer version is the setup guide: https://docs.hydradb.com/get-started/prompt.md",
-    "- Only web requests, no commands: [Create Claimable Database](https://docs.hydradb.com/api-reference/v2/endpoint/create-claimable-database.md) returns a database, a key and a claim link for the user.",
+    "- Get a database and a key with one request, no account needed: https://docs.hydradb.com/agents.md",
+    "- Connect a project or a coding agent with the setup tool: https://docs.hydradb.com/get-started/prompt.md",
     "- Application code: the rules below, then the [Quickstart](https://docs.hydradb.com/get-started/v2/quickstart.md) and the [SDKs](https://docs.hydradb.com/api-reference/v2/sdks.md).",
     "- A chat app or any MCP client: [MCP server](https://docs.hydradb.com/plugins/mcp.md) at `https://mcp.hydradb.com`.",
     "- Automatic memory for a coding agent: [Plugins](https://docs.hydradb.com/plugins/ecosystem.md).",

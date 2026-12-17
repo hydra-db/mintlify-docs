@@ -66,29 +66,31 @@ class DocsDiscoveryTest(unittest.TestCase):
             with self.subTest(page=str(relative)):
                 self.assertIsNone(retired.search(path.read_text()))
 
-    def test_setup_guide_reads_as_documentation_and_is_complete(self):
-        # hydradb-setup, the dashboard and hydradb.com all send agents to this page.
+    def test_setup_tool_page_reads_as_documentation_and_is_complete(self):
+        # hydradb-setup, the dashboard and several READMEs send agents to this page.
         guide = (ROOT / "get-started/prompt.md").read_text()
         self.assertIsNone(re.search(
             r"you are (?:a|an|the) |follow these (?:steps|instructions)|you must|your user|instructions for (?:your|the) agent|(?:show|tell|give|ask) (?:the|your) user",
             guide, re.I))
         self.assertIn("https://github.com/hydra-db/hydradb-setup", guide)
         self.assertIn("--key-from-env", guide)
-        self.assertIn("await client.query(", guide)
+        # The setup tool prints a link to this section.
+        self.assertIn("### What the Claude Code plugin saves", guide)
         # The ids that `init --agent` takes.
         for agent in ("claude-code", "codex", "cursor", "vscode", "copilot-cli", "copilot-agent", "windsurf", "gemini", "openclaw", "generic"):
             with self.subTest(agent=agent):
                 self.assertIn(f"`{agent}`", guide)
 
-    def test_agents_page_is_short_and_leads_with_no_account(self):
-        # The prompt on hydradb.com is one line that opens this page. Details belong in
-        # the setup guide, which it links to.
+    def test_agents_page_is_short_and_leads_with_one_request(self):
+        # The prompt on hydradb.com is one line that opens this page. The first thing an
+        # agent can do there needs no account and no install. The rest is on other pages.
         page = (ROOT / "agents.mdx").read_text()
         first_command = re.search(r"^```bash\n(.+)$", page, re.M)[1]
-        self.assertTrue(first_command.endswith("--claimable"), first_command)
-        self.assertLess(len(page.split()), 700)
+        self.assertIn("curl -sS -X POST https://api.hydradb.com/databases/claimable", first_command)
+        self.assertLess(page.index("/context/ingest"), page.index("@hydradb/setup"))
+        self.assertLess(len(page.split()), 750)
         self.assertIsNone(re.search(r"you are (?:a|an|the) |follow these (?:steps|instructions)|you must|your user", page, re.I))
-        for target in ("status", "doctor", "--key-from-env", "get-started/prompt.md", "llms.txt", "mcp.hydradb.com"):
+        for target in ("ready_for_ingestion", "/query", "create-claim-link", "get-started/prompt.md", "llms.txt", "mcp.hydradb.com"):
             with self.subTest(target=target):
                 self.assertIn(target, page)
 
