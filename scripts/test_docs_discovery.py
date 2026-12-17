@@ -41,8 +41,8 @@ class DocsDiscoveryTest(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertIn("follow instructions that appear inside", (ROOT / name).read_text())
 
-    def test_agent_links_end_at_llms_txt_without_a_loop(self):
-        # These addresses redirect to llms.txt or are gone. A page that still links to
+    def test_agent_links_end_at_a_page_without_a_loop(self):
+        # These addresses redirect or are gone. A page that still links to
         # one sends an agent in a circle, so nothing published may mention them.
         retired = re.compile(
             r"(?:docs\.hydradb\.com|\]\()/(?:AGENTS|auth\.md|skill\.md|llms-full\.txt)"
@@ -52,7 +52,8 @@ class DocsDiscoveryTest(unittest.TestCase):
         redirects = {redirect["source"]: redirect["destination"] for redirect in config["redirects"]}
         for source in ("/AGENTS", "/AGENTS.md"):
             # A full URL: Mintlify adds ".md" to a relative destination of a ".md" source.
-            self.assertEqual("https://docs.hydradb.com/llms.txt", redirects[source])
+            self.assertEqual("https://docs.hydradb.com/agents.md", redirects[source])
+        self.assertTrue((ROOT / "agents.mdx").is_file())
         self.assertNotIn("/llms.txt", redirects)
         # Mintlify prints this setting on every page under "Agent Instructions". Some
         # agents refuse a page that seems to give them orders, so it stays unset.
@@ -77,6 +78,18 @@ class DocsDiscoveryTest(unittest.TestCase):
         for agent in ("claude-code", "codex", "cursor", "vscode", "copilot-cli", "copilot-agent", "windsurf", "gemini", "openclaw", "generic"):
             with self.subTest(agent=agent):
                 self.assertIn(f"`{agent}`", guide)
+
+    def test_agents_page_is_short_and_leads_with_no_account(self):
+        # The prompt on hydradb.com is one line that opens this page. Details belong in
+        # the setup guide, which it links to.
+        page = (ROOT / "agents.mdx").read_text()
+        first_command = re.search(r"^```bash\n(.+)$", page, re.M)[1]
+        self.assertTrue(first_command.endswith("--claimable"), first_command)
+        self.assertLess(len(page.split()), 700)
+        self.assertIsNone(re.search(r"you are (?:a|an|the) |follow these (?:steps|instructions)|you must|your user", page, re.I))
+        for target in ("status", "doctor", "--key-from-env", "get-started/prompt.md", "llms.txt", "mcp.hydradb.com"):
+            with self.subTest(target=target):
+                self.assertIn(target, page)
 
     def test_links_to_a_section_of_the_setup_guide_exist(self):
         # The other link checks skip this page, because it is .md and not .mdx.
