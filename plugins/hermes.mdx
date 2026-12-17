@@ -4,42 +4,53 @@ description: "Give the Hermes Agent long-term memory with the HydraDB memory pro
 ---
 
 HydraDB is a native [Hermes Agent](https://hermes-agent.nousresearch.com/docs/)
-**memory provider**: it retrieves relevant context before each turn and saves
-completed turns automatically. It uses only the public HydraDB API
+**memory provider**. Before each turn, it retrieves relevant memory and knowledge.
+After each turn, it saves the turn. It uses only the public HydraDB API
 (`POST /query` and `POST /context/ingest`), so no HydraDB SDK is required.
 
 ## Quickstart
 
 <Steps>
   <Step title="Install the provider">
-    Requires **Python 3.10+** and a Hermes Agent install.
+    Requires **Python 3.10+** and a Hermes Agent install. Use provider version
+    **1.1.0 or later**. Earlier versions can lose the last turn when Hermes exits,
+    and they do not recall memory saved by the other HydraDB plugins.
 
     <Tabs>
-      <Tab title="Catalog (recommended)">
-        HydraDB is a first-party entry in the curated Hermes plugin catalog:
+      <Tab title="Directory (recommended)">
+        Clone the repo and copy the contents of the `hydradb_hermes/` folder
+        (`__init__.py`, `client.py`, and `plugin.yaml`) into
+        `~/.hermes/plugins/hydradb/`:
+
+        ```bash
+        git clone https://github.com/hydra-db/hydradb-hermes-plugin.git
+        mkdir -p ~/.hermes/plugins/hydradb/
+        cp -r hydradb-hermes-plugin/hydradb_hermes/. ~/.hermes/plugins/hydradb/
+        ```
+      </Tab>
+      <Tab title="Catalog">
+        HydraDB is an entry in the Hermes plugin catalog:
 
         ```bash
         hermes plugins install hydradb
         hermes memory setup hydradb
         ```
+
+        Hermes installs the commit that its catalog entry names. Today that is an
+        older version (1.0.1), without the fixes in 1.1.0. Use the directory install
+        until the catalog lists 1.1.0.
+
+        This needs a Hermes release that has the `hydradb` catalog entry. If Hermes
+        says the identifier is not valid, use the directory install.
       </Tab>
-      <Tab title="Directory (drop-in)">
-        Clone the repo and copy the `hydradb_hermes/` folder (it contains
-        `__init__.py` and `plugin.yaml`) into your Hermes memory plugins
-        directory:
+      <Tab title="pip">
+        Install the package into the same Python environment that runs Hermes:
 
         ```bash
-        git clone https://github.com/hydra-db/hydradb-hermes-plugin.git
-        mkdir -p ~/.hermes/plugins/memory/hydradb/
-        cp -r hydradb-hermes-plugin/hydradb_hermes/. ~/.hermes/plugins/memory/hydradb/
-        ```
-      </Tab>
-      <Tab title="pip (from GitHub)">
-        ```bash
-        pip install git+https://github.com/hydra-db/hydradb-hermes-plugin.git
+        pip install "hydradb-hermes>=1.1.0"
         ```
 
-        Registered through the `hermes_agent.memory_providers` entry point. The package is not on PyPI yet.
+        The package registers through the `hermes_agent.memory_providers` entry point.
       </Tab>
     </Tabs>
   </Step>
@@ -54,6 +65,8 @@ completed turns automatically. It uses only the public HydraDB API
     export HYDRADB_API_KEY="your-api-key"
     export HYDRADB_DATABASE="your-database"
     ```
+
+    The provider stays unavailable until both variables are set.
   </Step>
 
   <Step title="Enable it in `config.yaml`">
@@ -66,17 +79,38 @@ completed turns automatically. It uses only the public HydraDB API
   </Step>
 </Steps>
 
+## Configuration
+
+| Variable | Required | Purpose |
+| -------- | -------- | ------- |
+| `HYDRADB_API_KEY` | Yes | HydraDB API key (secret) |
+| `HYDRADB_DATABASE` | Yes | Database to read and write. The old name `HYDRADB_TENANT_ID` also works. |
+| `HYDRADB_COLLECTION` | No | Collection in the database. The old name `HYDRADB_SUB_TENANT_ID` also works. |
+| `HYDRADB_SEARCH_MODE` | No | What recall searches: `both` (default), `memory`, or `knowledge` |
+| `HYDRADB_BASE_URL` | No | Defaults to `https://api.hydradb.com` |
+
 ## How it works
 
 The provider implements Hermes' `MemoryProvider` contract:
 
 | Method | Role | HydraDB |
 | ------ | ---- | ------- |
-| `prefetch(query, *, session_id)` | Runs before each turn and returns graph-enriched context, which Hermes injects before the API call | Hybrid `POST /query` (prefers the server-built `llm_prompt`) |
-| `sync_turn(user, assistant, ...)` | Runs after each turn and saves the user/assistant exchange off-thread, so the model never waits on a write | `POST /context/ingest` |
-| `is_available()` | Provider availability | `bool(HYDRADB_API_KEY)` |
-| `get_config_schema()` / `save_config()` | Setup wizard (API key, database) | |
+| `prefetch(query, *, session_id)` | Runs before each turn and returns graph-enriched context, which Hermes injects before the API call. Returns nothing when there are no results. | `POST /query` over memory and knowledge (uses the server-built `llm_prompt`) |
+| `sync_turn(user, assistant, ...)` | Runs after each turn and queues the user/assistant exchange for one background writer, so the model never waits on a write | `POST /context/ingest` (stored as knowledge) |
+| `shutdown()` | Runs at session end and waits up to 10 seconds until the queued turns are saved. A process that exits without `shutdown()` gets the same wait at exit. | |
+| `is_available()` | Provider availability | `True` when `HYDRADB_API_KEY` and `HYDRADB_DATABASE` are set |
+| `get_config_schema()` | Fields for `hermes memory setup` (API key, database, collection, search mode). All values are environment variables. | |
 | `name` | Provider name | `"hydradb"` |
+
+## Share memory with the other HydraDB plugins
+
+Set the same `HYDRADB_DATABASE` and `HYDRADB_COLLECTION` in each plugin.
+
+- Hermes recalls memory and knowledge by default, so it finds what the coding
+  plugins (Claude Code, Codex, Cursor, and others) save as memory.
+- Hermes saves its turns as knowledge. The coding plugins search memory by
+  default. To let them recall Hermes turns, set `"searchMode": "both"` in their
+  [configuration](/plugins/claude-code). The environment variable `HYDRADB_SEARCH_MODE=both` also works.
 
 ## MCP alternative
 
