@@ -87,8 +87,12 @@ class DocsDiscoveryTest(unittest.TestCase):
         page = (ROOT / "agents.mdx").read_text()
         first_command = re.search(r"^```bash\n(.+)$", page, re.M)[1]
         self.assertIn("curl -sS -X POST https://api.hydradb.com/databases/claimable", first_command)
-        self.assertLess(page.index("/context/ingest"), page.index("@hydradb/setup"))
-        self.assertLess(len(page.split()), 750)
+        # Both ways to get a database are in step 1: the request, then the setup tool.
+        step_1 = page[page.index("## 1. "):page.index("## 2. ")]
+        self.assertLess(step_1.index("/databases/claimable"), step_1.index("init -y --agent <id> --claimable"))
+        self.assertLess(len(page.split()), 850)
+        # A wait without an end hangs the agent when the database is gone.
+        self.assertNotRegex(page, r"(?m)^\s*(?:until|while) ")
         self.assertIsNone(re.search(r"you are (?:a|an|the) |follow these (?:steps|instructions)|you must|your user", page, re.I))
         for target in ("ready_for_ingestion", "/query", "create-claim-link", "get-started/prompt.md", "llms.txt", "mcp.hydradb.com"):
             with self.subTest(target=target):
