@@ -92,6 +92,13 @@ class DocsDiscoveryTest(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertIn(target, page)
 
+    def test_tool_pages_start_without_an_account(self):
+        for tool in ("claude-code", "codex", "cursor", "vscode", "copilot-cli", "windsurf", "gemini-cli", "antigravity"):
+            with self.subTest(tool=tool):
+                page = (ROOT / f"get-started/agents/{tool}.mdx").read_text()
+                self.assertLess(page.index("--claimable"), page.index("setup@latest login"))
+                self.assertRegex(page, r"(?i)without an account")
+
     def test_links_to_a_section_of_the_setup_guide_exist(self):
         # The other link checks skip this page, because it is .md and not .mdx.
         guide = (ROOT / "get-started/prompt.md").read_text()
