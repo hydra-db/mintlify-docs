@@ -35,7 +35,7 @@ A claimable database works at once, with no account. A person claims it later to
 npx -y @hydradb/setup@latest init -y --agent <id> --claimable
 ```
 
-- **What it includes:** 30 days, $25 of usage and the same number of searches a day as the free plan, with one database. Connectors and code search need an owner. Setup prints the current numbers and the exact deadline.
+- **What it includes:** 30 days, $25 of usage, 1,000 searches a day (100 of them in thinking mode) and one database. Connectors and code search need an owner. Setup prints the current numbers and the exact deadline.
 - **Keeping it:** setup prints a claim link. The user opens it, signs in or signs up, and confirms. The database becomes a workspace in their account, with the same data and the same key. What is left of the $25 stays usable until the same date; claiming doesn't start a new credit. After that, the workspace is read-only until it has a plan. Each person gets free credit once: someone who already had theirs, or who signs in with a throwaway email address, keeps the data and the key but not the credit. The claim page says so before they confirm.
 - **If nobody claims it:** it is deleted with its data at the deadline, and its key stops working. One that nothing was ever added to is deleted sooner, after 10 days. The test note that `doctor` stores doesn't count. Setup shows both dates.
 - **The claim link is for the user,** to see right away in the chat with them, without having to ask for it. Setup prints a short message with the link and the dates, ready to show as it is. Anyone who has the link can claim the database, unless it was made for an email address, so it doesn't belong in code, a commit, a pull request or a log.
@@ -52,12 +52,13 @@ An agent that can only make web requests can create a claimable database with on
 curl -X POST https://api.hydradb.com/databases/claimable
 ```
 
+- **Every field and error** is in the API reference: [Create Claimable Database](https://docs.hydradb.com/api-reference/v2/endpoint/create-claimable-database).
 - **The name** is `my-first-db`. For another one, send the JSON body `{"database": "<name>"}`.
 - **The user's email** is optional, as `{"email": "<address>"}` in the same body. The link is then emailed to them too, and only that address can claim the database.
 - **The answer** holds `database`, `api_key`, `claim_url`, `message`, `expires_at`, `delete_if_empty_at` and `limits` at the top level, not inside `data`. `message` is written for the user, with the link and the dates: show it to them as it is. `emailed` says whether the email was sent. The key and the claim link are shown only this once. The limits and the claim link work as described above.
 - **The API:** the key goes in `Authorization: Bearer <api_key>`, with `API-Version: 2`. `GET /databases/status?database=<database>` reports `infra.ready_for_ingestion` when the database can take data. The [rules for code that calls the API](https://docs.hydradb.com/llms.txt) cover the rest.
 - **MCP:** in apps that let an MCP server have custom headers, the key works on `https://mcp.hydradb.com` with no sign-in: `Authorization: Bearer <api_key>` and `X-HydraDB-Database: <database>`.
-- **A new claim link:** `POST /databases/claimable/link` with the same key, and the link before it stops working. Its body can hold an `email` too. `GET /databases/claimable` shows the deadline, and whether the database is claimed.
+- **A new claim link:** [`POST /databases/claimable/link`](https://docs.hydradb.com/api-reference/v2/endpoint/create-claim-link) with the same key, and the link before it stops working. Its body can hold an `email` too. `GET /databases/claimable` shows the deadline, and whether the database is claimed.
 - **Errors:** the [error codes](https://docs.hydradb.com/api-reference/v2/error-responses#common-error-codes) include the ones for claimable databases. When a limit is reached, the answer says when the next one can be created and gives a sign-up link: show the user both.
 
 A chat app that can add connectors needs no claimable database: the user adds `https://mcp.hydradb.com`, signs in and approves. The approval page creates a database for someone who has none.
