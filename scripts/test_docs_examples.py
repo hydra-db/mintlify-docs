@@ -1,4 +1,4 @@
-"""Run the examples in AGENTS.mdx and the v2 docs against the released SDKs and the OpenAPI spec.
+"""Run the examples in the v2 docs against the released SDKs and the OpenAPI spec.
 
 Python blocks, here and on every other v2 page, run through the real
 `hydradb-sdk` client. Only the HTTP layer is
@@ -38,7 +38,6 @@ from test_cookbooks import (  # noqa: E402
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-GUIDE = ROOT / "AGENTS.mdx"
 SPEC = json.loads((ROOT / "api-reference/v2/openapi.json").read_text())
 SCHEMAS = SPEC["components"]["schemas"]
 SPEC_TEXT = json.dumps(SPEC)
@@ -56,7 +55,7 @@ INDEXING_STATUSES = {"queued", "processing", "graph_creation", "completed", "err
 # app_knowledge is x-internal in the spec but is the only atomic ACL-at-ingest path on prod;
 # kept until the app_knowledge product decision (D9). Remove this exemption then.
 # It covers only the blocks on these pages that carry the marker comment.
-APP_KNOWLEDGE_ACL_PAGES = {ROOT / "essentials/v2/context.mdx", ROOT / "AGENTS.mdx"}
+APP_KNOWLEDGE_ACL_PAGES = {ROOT / "essentials/v2/context.mdx"}
 APP_KNOWLEDGE_ACL_MARKER = "app_knowledge with acl: atomic ACL at ingest"
 
 
@@ -69,7 +68,7 @@ def with_app_knowledge(schema):
     return {**schema, "properties": {**schema.get("properties", {}), "app_knowledge": {"type": "string"}}}
 
 
-def blocks(language, page=GUIDE):
+def blocks(language, page):
     """Return [(first line number, source)] for a page's fenced blocks in one language."""
     found, current, start = [], None, 0
     for number, line in enumerate(page.read_text().split("\n"), 1):
@@ -328,7 +327,7 @@ def fake_openai():
     return module
 
 
-V2_PAGES = [GUIDE] + sorted(
+V2_PAGES = sorted(
     page
     for folder in ("get-started/v2", "essentials/v2", "api-reference/v2", "plugins")
     for page in (ROOT / folder).rglob("*.mdx")
@@ -574,9 +573,6 @@ class JsonAndCurlExamples(unittest.TestCase):
                     text = json.dumps(sample)
                     for name in INTERNAL_REQUEST:
                         self.assertNotIn(f'"{name}"', text)
-                    if page == GUIDE:
-                        for name in LEGACY:
-                            self.assertNotIn(f'"{name}"', text)
                     data = sample.get("data", sample) if isinstance(sample, dict) else {}
                     if isinstance(data, dict) and "chunks" in data:
                         self.assertFalse(set(data) & INTERNAL_RESPONSE)

@@ -12,7 +12,7 @@ What this script checks:
    - Creates/polls a tenant.
    - Ingests knowledge and memory data.
    - Polls source status until searchable.
-   - Exercises all canonical v2 endpoints documented in api-reference/v2 and AGENTS.md:
+   - Exercises all canonical v2 endpoints documented in api-reference/v2:
        POST   /tenants
        GET    /tenants
        DELETE /tenants

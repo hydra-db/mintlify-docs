@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify API endpoints mentioned in AGENTS.mdx exist in the OpenAPI paths."""
+"""Verify API endpoints mentioned in llms.txt exist in the OpenAPI paths."""
 
 import argparse
 import json
@@ -7,6 +7,9 @@ import re
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
+
+# Live, but not part of the published OpenAPI spec.
+UNPUBLISHED = {"/databases/claimable"}
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head"}
 
@@ -58,7 +61,7 @@ def path_exists(path: str, openapi_paths: set[str]) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--docs", default="AGENTS.mdx", help="Path to the agents MDX file")
+    parser.add_argument("--docs", default="llms.txt", help="Path to the agent entry point")
     parser.add_argument("--openapi", default="api-reference/v2/openapi.json", help="Path to OpenAPI JSON")
     args = parser.parse_args()
 
@@ -73,6 +76,8 @@ def main() -> int:
     missing = []
     checked = []
     for method, path in sorted(iter_doc_endpoints(text), key=lambda x: (x[1], x[0] or "")):
+        if path in UNPUBLISHED:
+            continue
         checked.append((method, path))
         if not path_exists(path, openapi_paths):
             missing.append((method, path, "path not found"))
