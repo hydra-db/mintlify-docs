@@ -21,18 +21,18 @@ Run one of these in your project folder. In an empty folder, run `npm init -y` f
 
 Without an account, you get a [claimable database](https://docs.hydradb.com/agents.md): it is free, and you keep it by claiming it later. If an agent ran setup for you, it should pass the claim message on to you.
 
-`<id>` is your coding agent. Its page shows what is written, the manual setup, and how to undo it:
+`<id>` is your coding agent. Its link shows what is written, the manual setup, and how to undo it:
 
 | Coding agent | `<id>` |
 |---|---|
-| [Claude Code](https://docs.hydradb.com/get-started/agents/claude-code.md) | `claude-code` |
-| [Codex](https://docs.hydradb.com/get-started/agents/codex.md) | `codex` |
-| [Cursor](https://docs.hydradb.com/get-started/agents/cursor.md) | `cursor` |
-| [VS Code with GitHub Copilot](https://docs.hydradb.com/get-started/agents/vscode.md) | `vscode` |
-| [GitHub Copilot CLI](https://docs.hydradb.com/get-started/agents/copilot-cli.md) | `copilot-cli` |
+| [Claude Code](https://docs.hydradb.com/get-started/agents/coding-agents.md#claude-code) | `claude-code` |
+| [Codex](https://docs.hydradb.com/get-started/agents/coding-agents.md#codex) | `codex` |
+| [Cursor](https://docs.hydradb.com/get-started/agents/coding-agents.md#cursor) | `cursor` |
+| [VS Code with GitHub Copilot](https://docs.hydradb.com/get-started/agents/coding-agents.md#vs-code) | `vscode` |
+| [GitHub Copilot CLI](https://docs.hydradb.com/get-started/agents/coding-agents.md#copilot-cli) | `copilot-cli` |
 | [GitHub Copilot coding agent](https://docs.hydradb.com/get-started/agents/cloud-agents.md) | `copilot-agent` |
-| [Windsurf or Devin Desktop](https://docs.hydradb.com/get-started/agents/windsurf.md) | `windsurf` |
-| [Gemini CLI](https://docs.hydradb.com/get-started/agents/gemini-cli.md) or [Antigravity](https://docs.hydradb.com/get-started/agents/antigravity.md) | `gemini` |
+| [Windsurf or Devin Desktop](https://docs.hydradb.com/get-started/agents/coding-agents.md#windsurf) | `windsurf` |
+| [Gemini CLI](https://docs.hydradb.com/get-started/agents/coding-agents.md#gemini-cli) or [Antigravity](https://docs.hydradb.com/get-started/agents/coding-agents.md#antigravity) | `gemini` |
 | [OpenClaw](https://docs.hydradb.com/plugins/openclaw.md) | `openclaw` |
 | Any other. It adds a section to `AGENTS.md` and a skill, then prints the MCP settings to paste | `generic` |
 
@@ -48,7 +48,7 @@ Your first database is called `my-first-db`. To use another one, add `--workspac
 
 ## What it writes
 
-Besides the settings on your agent's page, `init`:
+Besides [your agent's settings](https://docs.hydradb.com/get-started/agents/coding-agents.md), `init`:
 
 - writes `HYDRADB_API_KEY` and `HYDRADB_DATABASE` to `.env.local` (`.env` in a Python project) without printing the key, and adds that file to `.gitignore`. With `--key-from-env`, it writes no key;
 - writes `.hydradb`, which names the workspace and the database. It has no secret and is safe to commit;
@@ -79,10 +79,10 @@ Each command starts with `npx -y @hydradb/setup@latest`.
 | `doctor` | Checks the key and the database, then stores a test memory and finds it again. It says how to fix what is wrong |
 | `status` | Shows the database, where the key came from, the connected agents and, if setup created the database, its claim link |
 | `claim` | Makes a new claim link. The old one stops working. With `--email <address>`, only that person can claim the database |
-| `unlink` | Revokes this folder's key and removes it from the env file |
+| `unlink` | Revokes this folder's key and removes it from the env file. It changes nothing for a database that nobody has claimed: that key stops working when the database is deleted |
 | `logout --revoke` | Revokes every folder key that this computer made, then the sign-in |
 
-`unlink` and `logout` don't change your agent's settings. Its page lists what to remove. To end an agent's MCP sign-in, disconnect it in the dashboard under **Settings**, then **Connected apps**.
+`unlink` and `logout` don't change your agent's settings. [Coding agents](https://docs.hydradb.com/get-started/agents/coding-agents.md) lists what to remove. To end an agent's MCP sign-in, disconnect it in the dashboard under **Settings**, then **Connected apps**.
 
 ## Troubleshooting
 
