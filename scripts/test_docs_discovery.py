@@ -52,7 +52,8 @@ class DocsDiscoveryTest(unittest.TestCase):
         redirects = {redirect["source"]: redirect["destination"] for redirect in config["redirects"]}
         for source in ("/AGENTS", "/AGENTS.md"):
             # A full URL: Mintlify adds ".md" to a relative destination of a ".md" source.
-            self.assertEqual("https://docs.hydradb.com/agents.md", redirects[source])
+            # The dashboard prompt for app builders opens this address for the code rules.
+            self.assertEqual("https://docs.hydradb.com/llms.txt", redirects[source])
         self.assertTrue((ROOT / "agents.mdx").is_file())
         self.assertNotIn("/llms.txt", redirects)
         # Mintlify prints this setting on every page under "Agent Instructions". Some
