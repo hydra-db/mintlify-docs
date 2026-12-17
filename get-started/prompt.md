@@ -6,7 +6,7 @@ description: "Connect a project and a coding agent to HydraDB with one command: 
 
 `@hydradb/setup` ([npm](https://www.npmjs.com/package/@hydradb/setup), [source code](https://github.com/hydra-db/hydradb-setup)) saves a HydraDB key in your project, installs the SDK, and connects your coding agent. It prints every change it makes. It needs Node.js 18 or later.
 
-You can also start [with one request and no tool](https://docs.hydradb.com/agents.md). To run the open-source graph database yourself, see [its repository](https://github.com/hydra-db/hydradb).
+If you only need a database and a key, [one request](https://docs.hydradb.com/agents.md) is enough. To run the open-source graph database yourself, see [its repository](https://github.com/hydra-db/hydradb).
 
 ## Run it
 
