@@ -52,7 +52,8 @@ Besides [your agent's settings](https://docs.hydradb.com/get-started/agents/codi
 
 - writes `HYDRADB_API_KEY` and `HYDRADB_DATABASE` to `.env.local` (`.env` in a Python project) without printing the key, and adds that file to `.gitignore`. With `--key-from-env`, it writes no key;
 - writes `.hydradb`, which names the workspace and the database. It has no secret and is safe to commit;
-- installs `@hydradb/sdk` or `hydradb-sdk` with your package manager. `--no-sdk` skips this.
+- installs `@hydradb/sdk` or `hydradb-sdk` with your package manager. `--no-sdk` skips this;
+- with `--plugin`, for an agent that has a HydraDB plugin, also writes the key and database to `.hydradb-plugin.local.json`, the file those plugins read, and adds it to `.gitignore`. The plugin then saves this project's conversations and searches HydraDB with each prompt. `"autoIngest": false` and `"autoRecall": false` in that file turn that off.
 
 With an account, each folder gets its own key, and `login` keeps your sign-in in `~/.hydradb/config.json`. Running `init` again keeps the folder's key.
 
