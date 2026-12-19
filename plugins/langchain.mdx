@@ -3,47 +3,134 @@ title: "LangChain"
 description: "Give LangChain chains and agents long-term memory with the HydraDB plugin."
 ---
 
-The HydraDB plugin gives [LangChain](https://langchain.com) chains and
-agents memory and retrieval across sessions.
+The HydraDB plugin gives [LangChain](https://langchain.com) chains and agents memory and retrieval across sessions. This page is for `langchain-hydradb` 0.2.0 and later.
 
 ## Quickstart
 
-Install the [PyPI package](https://pypi.org/project/langchain-hydradb/). It requires `langchain-core >= 0.3`.
+1. Install the [PyPI package](https://pypi.org/project/langchain-hydradb/). The package requires Python 3.9 or later and `langchain-core>=0.3`. The status loop in step 5 also uses `requests`.
 
-```bash
-pip install langchain-hydradb
-```
+   ```bash
+   pip install "langchain-hydradb>=0.2.0" requests
+   ```
 
-Then create a client, use it as a retriever, and ingest text:
+2. Install Node.js 22 or later. The plugin uses Node.js to operate the HydraDB TypeScript SDK.
+
+3. Install the SDK one time for each user:
+
+   ```bash
+   npm install --prefix "$HOME/.hydradb/python-plugins" --save-exact @hydradb/sdk@2.1.8
+   ```
+
+4. Put your API key in the `HYDRADB_API_KEY` environment variable. Then make a client and store a note:
+
+   ```python
+   import os
+
+   from langchain_hydradb import HydraDBClient, HydraDBRetriever
+
+   client = HydraDBClient(api_key=os.environ["HYDRADB_API_KEY"], database="your-database")
+
+   ack = client.add_text("We deploy on Fridays only.", title="deploy-policy")
+   source_id = ack["results"][0]["id"]
+   ```
+
+5. Wait until the [ingestion status](/api-reference/v2/endpoint/source-status) of the note is `completed`. Indexing takes from a few seconds to a few minutes. The plugin has no status method, thus this loop calls the endpoint directly. If indexing fails, the loop raises an error.
+
+   ```python
+   import time
+
+   import requests
+
+   while True:
+       resp = requests.get(
+           "https://api.hydradb.com/context/status",
+           headers={"Authorization": f"Bearer {client.api_key}", "API-Version": "2"},
+           params={"database": client.database, "ids": source_id},
+           timeout=15,
+       )
+       entry = resp.json()["data"]["statuses"][0]
+       status = entry["indexing_status"]
+       if status == "errored":
+           raise RuntimeError(f"Indexing failed for {source_id}: {entry.get('error_code')}")
+       if status == "completed":
+           break
+       time.sleep(5)
+   ```
+
+6. Use HydraDB as a retriever in a chain:
+
+   ```python
+   retriever = HydraDBRetriever(client=client, kind="knowledge", max_results=6)
+   docs = retriever.invoke("when do we deploy?")
+   print(docs[0].page_content if docs else "No results yet.")  # "We deploy on Fridays only."
+   ```
+
+`database` is the name of your HydraDB database. Before 0.2.0, this argument was `tenant_id`, and `collection` was `sub_tenant_id`. The plugin also accepts the old names.
+
+## Chat history
+
+`HydraDBChatMessageHistory` stores each message as one HydraDB [memory](/essentials/v2/context#2-save-memories) with its `session_id`. A history reads only the messages of its session.
 
 ```python
-from langchain_hydradb import HydraDBClient, HydraDBRetriever
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_hydradb import HydraDBChatMessageHistory
 
-client = HydraDBClient(api_key="sk_live_...", tenant_id="your-database")
+history = HydraDBChatMessageHistory(client, session_id="user-42:chat-7")
+history.add_messages([HumanMessage("My favourite colour is teal"), AIMessage("Noted.")])
 
-# Use HydraDB as a retriever in any chain
-retriever = HydraDBRetriever(client=client, kind="both", max_results=6)
-docs = retriever.invoke("what did we decide about auth?")
-
-# Write durable memory
-client.add_text("We deploy on Fridays only.", infer=True)
+history.messages  # this session's recent messages, oldest first
+history.clear()   # deletes the stored messages of this session
 ```
+
+- Each message has the `additional_metadata` keys `session_id`, `role`, and `seq`.
+- `messages` filters `/query` on `metadata_filters.additional_metadata.session_id`. The client also removes each row that has a different `session_id`.
+- HydraDB ranks recent messages first. `messages` gives a maximum of `max_results` (default 20) of them, oldest first. Thus, `messages` is not a full transcript.
+- The history stores only text content.
+- With `infer=False` (the default), HydraDB stores each message as written. With `infer=True`, HydraDB stores the facts that it extracts.
+- `clear()` deletes only the indexed messages. A message from a few seconds earlier can still be in the queue, and `clear()` does not delete it.
+
+<Warning>
+  If end users must not see the messages of other users, give each user a different `collection` or database. `session_id` is a scope, not a security boundary. A person with the API key can read all sessions. A `HydraDBRetriever` with `kind="memory"` or `"both"` gives chat messages from all sessions in its database and collection.
+</Warning>
+
+### With LangChain 1.x
+
+LangChain 1.x deprecates `RunnableWithMessageHistory`. Use the history directly with your model or agent:
+
+```python
+history = HydraDBChatMessageHistory(client, session_id=session_id)
+reply = model.invoke([*history.messages, HumanMessage(user_input)])
+history.add_messages([HumanMessage(user_input), reply])
+```
+
+`RunnableWithMessageHistory` still operates with this class, but LangChain 1.x shows a `LangChainDeprecationWarning`.
 
 ## Classes
 
 | Class | Role |
 | ----- | ---- |
-| `HydraDBClient` | Thin HTTP client, public API only (`POST /query`, `POST /context/ingest`, `DELETE /context`) |
-| `HydraDBRetriever` | `BaseRetriever` over memory, knowledge, or both |
-| `HydraDBChatMessageHistory` | `BaseChatMessageHistory` that saves and retrieves turns |
+| `HydraDBClient` | Python client for query, ingest, list, and delete |
+| `HydraDBRetriever` | `BaseRetriever` over knowledge, memory, or both |
+| `HydraDBChatMessageHistory` | `BaseChatMessageHistory` for one `session_id`, stored as memories |
 
-<Note>
-  Writes use the public knowledge path, so `add_text` and `add_conversation`
-  store as knowledge. The query `kind` may be `"memory"`, `"knowledge"`, or
-  `"both"`. Ingestion is asynchronous, so query a source only after it finishes
-  indexing.
-</Note>
+| Client method | What it does |
+| ------------- | ------------ |
+| `query(query, kind="knowledge", ...)` | Recalls context. `kind` is `"knowledge"`, `"memory"`, or `"all"` (or `"both"`). It also accepts `metadata_filters`. |
+| `add_text(text, title=None, ...)` | Stores text as a knowledge document. |
+| `add_memory(text=None, *, user_assistant_pairs=None, infer=True, ...)` | Stores one memory. |
+| `add_conversation(user, assistant, infer=True)` | Stores one user/assistant turn as a memory. |
+| `list_ids(kind, filters)` and `delete(ids, kind)` | Find and delete stored context by id. |
+
+## Results and errors
+
+- The retriever `kind` is `"knowledge"` (default), `"memory"`, or `"both"`. With `"both"`, the retriever sends one query to the two stores. The `metadata["source"]` of each document gives its store.
+- Recall gives only the stored text. If HydraDB adds graph context, the text ends with `Extra context: ...`.
+- If Node.js or the SDK is not installed, `HydraDBClient(...)` raises `HydraDBError`. The message gives the item to install.
+- Each failed request raises `HydraDBError`. The client does not retry.
+- If HydraDB accepts an ingest but rejects some items, the client raises `HydraDBIngestError` (a `HydraDBError`). The other items stay in the queue. `err.ack["results"]` has one entry for each item. `err.failed_ids` gives the rejected ids.
+
+If you get `HydraDBIngestError`, send again only the items in `err.failed_ids`.
 
 ## Feedback and contributions
 
-This plugin is open source. [Raise an issue](https://github.com/hydra-db/hydradb-langchain-plugin/issues) or [contribute on GitHub](https://github.com/hydra-db/hydradb-langchain-plugin).
+This plugin is open source. To report a problem, [open an issue](https://github.com/hydra-db/hydradb-langchain-plugin/issues). To contribute, go to the [GitHub repository](https://github.com/hydra-db/hydradb-langchain-plugin).
