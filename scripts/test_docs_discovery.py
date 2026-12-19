@@ -90,6 +90,8 @@ class DocsDiscoveryTest(unittest.TestCase):
         # Both ways to get a database are in step 1: the request, then the setup tool.
         step_1 = page[page.index("## 1. "):page.index("## 2. ")]
         self.assertLess(step_1.index("/databases/claimable"), step_1.index("init -y --agent <id> --claimable"))
+        # Cloud agents that block HydraDB stop at this step, so the way out is here.
+        self.assertIn("`*.hydradb.com`", step_1)
         self.assertLess(len(page.split()), 850)
         # A wait without an end hangs the agent when the database is gone.
         self.assertNotRegex(page, r"(?m)^\s*(?:until|while) ")
@@ -98,12 +100,27 @@ class DocsDiscoveryTest(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertIn(target, page)
 
-    def test_tool_pages_start_without_an_account(self):
-        for tool in ("claude-code", "codex", "cursor", "vscode", "copilot-cli", "windsurf", "gemini-cli", "antigravity"):
+    def test_every_coding_agent_has_a_section_that_its_old_page_redirects_to(self):
+        page = (ROOT / "get-started/agents/coding-agents.mdx").read_text()
+        sections = {
+            re.sub(r"[^a-z0-9 -]", "", title.lower()).replace(" ", "-"): body
+            for title, body in re.findall(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", page, re.M | re.S)
+        }
+        redirects = {r["source"]: r["destination"] for r in json.loads((ROOT / "docs.json").read_text())["redirects"]}
+        guide = (ROOT / "get-started/prompt.md").read_text()
+        for tool, section, agent in (
+            ("claude-code", "claude-code", "claude-code"), ("codex", "codex", "codex"), ("cursor", "cursor", "cursor"),
+            ("vscode", "vs-code", "vscode"), ("copilot-cli", "copilot-cli", "copilot-cli"), ("windsurf", "windsurf", "windsurf"),
+            ("gemini-cli", "gemini-cli", "gemini"), ("antigravity", "antigravity", "gemini"),
+        ):
             with self.subTest(tool=tool):
-                page = (ROOT / f"get-started/agents/{tool}.mdx").read_text()
-                self.assertLess(page.index("--claimable"), page.index("setup@latest login"))
-                self.assertRegex(page, r"(?i)without an account")
+                # The first command in each section needs no account.
+                first_command = re.search(r"^```bash\n(.+)$", sections[section], re.M)[1]
+                self.assertEqual(first_command, f"npx -y @hydradb/setup@latest init -y --agent {agent} --claimable")
+                self.assertEqual(redirects[f"/get-started/agents/{tool}"], f"/get-started/agents/coding-agents#{section}")
+                self.assertEqual(redirects[f"/get-started/agents/{tool}.md"], "https://docs.hydradb.com/get-started/agents/coding-agents.md")
+                self.assertIn(f"coding-agents.md#{section})", guide)
+                self.assertFalse((ROOT / f"get-started/agents/{tool}.mdx").exists())
 
     def test_links_to_a_section_of_the_setup_guide_exist(self):
         # The other link checks skip this page, because it is .md and not .mdx.
