@@ -92,7 +92,11 @@ class DocsDiscoveryTest(unittest.TestCase):
         self.assertLess(step_1.index("/databases/claimable"), step_1.index("init -y --agent <id> --claimable"))
         # Cloud agents that block HydraDB stop at this step, so the way out is here.
         self.assertIn("`*.hydradb.com`", step_1)
-        self.assertLess(len(page.split()), 850)
+        # The page asks for the person's email before the database is made, in step 1,
+        # ahead of both commands: asked afterwards, it means a second link.
+        self.assertLess(step_1.index("asks the person for their email address"), step_1.index("/databases/claimable"))
+        self.assertIn("--email <address>", step_1)
+        self.assertLess(len(page.split()), 900)
         # A wait without an end hangs the agent when the database is gone.
         self.assertNotRegex(page, r"(?m)^\s*(?:until|while) ")
         self.assertIsNone(re.search(r"you are (?:a|an|the) |follow these (?:steps|instructions)|you must|your user", page, re.I))

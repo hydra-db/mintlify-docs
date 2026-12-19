@@ -21,6 +21,8 @@ Run one of these in your project folder. In an empty folder, run `npm init -y` f
 
 Without an account, you get a [claimable database](https://docs.hydradb.com/agents.md): it is free, and you keep it by claiming it later. If an agent ran setup for you, it should pass the claim message on to you.
 
+With `--email <address>` after `--claimable`, the claim link is emailed to you and only you can claim the database. An agent asks you for the address before it runs setup, and you can say no: then anyone with the link can claim. At a terminal, setup asks for it itself, and Enter skips it.
+
 `<id>` is your coding agent. Its link shows what is written, the manual setup, and how to undo it:
 
 | Coding agent | `<id>` |
