@@ -27,7 +27,7 @@ WHERE_TO_START = [
     "- Connect a project or a coding agent with the setup tool: https://docs.hydradb.com/get-started/prompt.md",
     "- Application code: the rules below, then the [Quickstart](https://docs.hydradb.com/get-started/v2/quickstart.md) and the [SDKs](https://docs.hydradb.com/api-reference/v2/sdks.md).",
     "- A chat app or any MCP client: [MCP server](https://docs.hydradb.com/plugins/mcp.md) at `https://mcp.hydradb.com`.",
-    "- Automatic memory for a coding agent: [Plugins](https://docs.hydradb.com/plugins/ecosystem.md).",
+    "- A coding agent that saves and recalls context by itself: [Plugins](https://docs.hydradb.com/plugins/ecosystem.md).",
     "- Terminal and scripts: [CLI](https://docs.hydradb.com/plugins/cli.md).",
     "- A local knowledge graph, without the hosted service: [SelfGraph](https://github.com/hydra-db/selfgraph).",
 ]
