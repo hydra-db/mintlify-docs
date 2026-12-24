@@ -14,14 +14,16 @@ Run one of these in your project folder. In an empty folder, run `npm init -y` f
 
 | Your situation | Command |
 |---|---|
-| You have no account | `npx -y @hydradb/setup@latest init -y --agent <id> --claimable` |
+| You have no account | `npx -y @hydradb/setup@latest init --agent <id> --claimable` |
 | You have an account | `npx -y @hydradb/setup@latest login`, then `npx -y @hydradb/setup@latest init -y --agent <id>` |
 | The key is in `.env.local` or `.env` | `npx -y @hydradb/setup@latest init -y --agent <id>` |
 | The key is in the environment, as in most cloud agents | `npx -y @hydradb/setup@latest init -y --agent <id> --key-from-env --database <name>` |
 
 Without an account, you get a [claimable database](https://docs.hydradb.com/agents.md): it is free, and you keep it by claiming it later. If an agent ran setup for you, it should pass the claim message on to you.
 
-With `--email <address>` after `--claimable`, the claim link is emailed to you and only you can claim the database. An agent asks you for the address before it runs setup, and you can say no: then anyone with the link can claim. At a terminal, setup asks for it itself, and Enter skips it.
+Setup asks for your email address: the claim link is emailed to you, and only you can claim the database. Enter skips it, and then anyone with the link can claim. HydraDB refuses an address that could not receive the link, such as a placeholder or a misspelt domain.
+
+An agent can't be asked at a terminal, so it asks you first and runs setup with `--email <address>`, or with `--no-email` if you say no. Run with `-y` and neither, setup makes nothing: it ends with exit code 2 and prints both commands.
 
 `<id>` is your coding agent. Its link shows what is written, the manual setup, and how to undo it:
 

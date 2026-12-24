@@ -120,7 +120,8 @@ class DocsDiscoveryTest(unittest.TestCase):
             with self.subTest(tool=tool):
                 # The first command in each section needs no account.
                 first_command = re.search(r"^```bash\n(.+)$", sections[section], re.M)[1]
-                self.assertEqual(first_command, f"npx -y @hydradb/setup@latest init -y --agent {agent} --claimable")
+                # Without -y: at a terminal, setup then asks the person for their email.
+                self.assertEqual(first_command, f"npx -y @hydradb/setup@latest init --agent {agent} --claimable")
                 self.assertEqual(redirects[f"/get-started/agents/{tool}"], f"/get-started/agents/coding-agents#{section}")
                 self.assertEqual(redirects[f"/get-started/agents/{tool}.md"], "https://docs.hydradb.com/get-started/agents/coding-agents.md")
                 self.assertIn(f"coding-agents.md#{section})", guide)
