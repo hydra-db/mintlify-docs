@@ -564,7 +564,9 @@ class JsonAndCurlExamples(unittest.TestCase):
                     data = sample.get("data", sample) if isinstance(sample, dict) else {}
                     if isinstance(data, dict) and "chunks" in data:
                         self.assertFalse(set(data) & INTERNAL_RESPONSE)
-                        self.assertEqual([], unknown_keys(data, SCHEMAS["search.V2RetrievalResult"]))
+                        result = "search.ChunkInspectResult" if binding(page) == ("GET", "/context/chunks") \
+                            else "search.V2RetrievalResult"
+                        self.assertEqual([], unknown_keys(data, SCHEMAS[result]))
                     if isinstance(sample, dict) and "query" in sample and "database" in sample \
                             and "params" not in sample:
                         self.assertEqual([], unknown_keys(sample, request_schema(operation("POST", "/query")[1])))
