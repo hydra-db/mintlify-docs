@@ -53,6 +53,7 @@ from pathlib import Path
 from sync_faq import (
     ApiError,
     api_request,
+    DOCS_DUPLICATE_PAGES,
     collect_pages,
     encode_multipart,
     info,
@@ -87,7 +88,7 @@ def nav_pages(docs_json: dict) -> list[tuple[str, str, str]]:
     for tab in v2.get("tabs", []):
         for group in tab.get("groups", []):
             for page in collect_pages(group):
-                if page not in seen:
+                if page not in seen and page not in DOCS_DUPLICATE_PAGES:
                     seen.add(page)
                     out.append((tab["tab"], group.get("group", ""), page))
     return out

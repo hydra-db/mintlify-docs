@@ -256,6 +256,9 @@ def html_title(html: str) -> str | None:
 # docs.json -> v2 Guides tab pages
 # ---------------------------------------------------------------------------
 
+DOCS_DUPLICATE_PAGES = {"index", "get-started"}
+
+
 def collect_pages(nodes) -> list[str]:
     """Recursively collect page strings from a groups/pages tree."""
     pages: list[str] = []
@@ -292,7 +295,9 @@ def docs_guides_pages(docs_json_path: Path) -> list[str]:
         if p not in seen:
             seen.add(p)
             ordered.append(p)
-    return ordered
+    # Copies of the Introduction served at / and /get-started so UTM
+    # parameters survive. The Introduction is ingested once, from its own page.
+    return [p for p in ordered if p not in DOCS_DUPLICATE_PAGES]
 
 
 def mdx_frontmatter_title(mdx_path: Path) -> str | None:
