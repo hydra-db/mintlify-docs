@@ -138,6 +138,80 @@ The first answer should suggest vegetarian options near King's Cross, not Shored
 
 Ingest each user's email and files into that user's collection. For photos and video, caption them with a vision model in your application, then ingest them as in step 3.
 
+## User records and HydraDB memory
+
+HydraDB is the retrieval layer for memories and personal items, not the system of record for account state. Keep authoritative user records in your application database and sync changes to HydraDB.
+
+| Data | Where it lives | Why |
+|---|---|---|
+| Account profile, auth, billing, consent flags, and authoritative preference settings | Application database | Your application enforces permissions, consent, and exact account state. |
+| Source ID mapping, provenance (who or what triggered a write), and audit timestamps | Application database (and optionally `additional_metadata` in HydraDB) | Lets your application trace, replace, or delete specific HydraDB sources. |
+| Conversation turns, extracted preferences, emails, and captioned media | HydraDB (one collection per user) | Indexed for semantic, text, and graph retrieval across sessions. |
+
+### Walking through a preference change
+
+When a user explicitly updates a preference (for example, changing their office location or dietary setting):
+
+1. **Check consent and write the authoritative record first** in your application database, storing the new value, the user's consent state, provenance (such as `settings_form` or `chat_session_14`), and an `updated_at` timestamp.
+2. **Update the matching memory in HydraDB** by re-ingesting with the same stable `id`. Because `upsert` defaults to `true`, HydraDB replaces the stored source; wait for any earlier ingest of that `id` to finish indexing first.
+
+```python
+def update_preference(pref_id, text, provenance, updated_at):
+    # 1. Your application checks consent and writes the authoritative row to its own DB first.
+    # 2. Then replace the corresponding memory source in HydraDB using the same stable id.
+    result = client.context.ingest(
+        type="memory",
+        database=DATABASE,
+        collection=USER,
+        memories=json.dumps([{
+            "id": pref_id,
+            "text": text,
+            "additional_metadata": {
+                "provenance": provenance,
+                "updated_at": updated_at,
+            },
+        }]),
+    )
+    wait_indexed(DATABASE, USER, source_ids(result))
+
+
+update_preference(
+    pref_id="pref_office_location",
+    text="Maya's office is in King's Cross.",
+    provenance="settings_form",
+    updated_at="2026-06-22T09:15:00Z",
+)
+```
+
+For conversational updates ingested with `infer: true`, HydraDB reconciles newer sessions with earlier ones automatically, while your application database remains authoritative when exact account settings matter.
+
+### Handling a deletion request
+
+When a user asks to forget a specific item or delete all of their data:
+
+1. **Update or delete the authoritative record** in your application database and look up the HydraDB source `id`s you stored for it.
+2. **Remove the sources from HydraDB** with [`DELETE /context`](/api-reference/v2/endpoint/delete-source), passing the user's `collection`, `type` (`"memory"` or `"knowledge"`), and `ids`.
+
+```python
+# Forget one memory source by its stable id.
+client.context.delete(
+    type="memory",
+    database=DATABASE,
+    collection=USER,
+    ids=["pref_office_location"],
+)
+
+# Forget a knowledge item (for example, an email or photo) from the same user's collection.
+client.context.delete(
+    type="knowledge",
+    database=DATABASE,
+    collection=USER,
+    ids=["gmail_msg_771"],
+)
+```
+
+To wipe everything for a user who deletes their account, remove their collection with [`DELETE /collections`](/api-reference/v2/endpoint/delete-collection). See [Update or delete context](/essentials/v2/context#5-update-or-delete-context) and [Delete Context](/api-reference/v2/endpoint/delete-source) for full parameters and response details.
+
 ## Common mistakes
 
 - **Saving a transcript with `infer: false`:** that stores the dialogue word for word, and the preference inside it is harder to find. Use `infer: true` for raw conversation.
