@@ -71,6 +71,19 @@ git remote add upstream https://github.com/hydra-db/mintlify-docs.git
 
 ### Set up the development environment
 
+Run `make hooks` once per clone with Python 3 installed. Both `make bootstrap`
+and `make install` also install the pre-commit check. Run `make hooks` again
+after pulling scanner updates. If you manage your own hooks, add
+`python3 .github/check_secrets.py` to your pre-commit hook and propagate failures.
+
+The hook scans the staged snapshot, including comments and binary files.
+The `secret-scan` GitHub Actions job checks incoming commits on pushes and
+pull requests. It detects HydraDB keys, AWS access key IDs, GitHub and Slack
+tokens, Slack webhooks and private key headers. Python bytecode is blocked.
+Keep credentials in GitHub Actions secrets and use environment variables
+in scripts. If a key was pushed, revoke it immediately and follow SECURITY.md.
+Deleting it in a later commit leaves the original exposed.
+
 Install the Mintlify CLI for local preview:
 
 ```bash
