@@ -115,6 +115,53 @@ print(support_agent("triage", "4821", question))
 print(support_agent("billing", "4821", question))
 ```
 
+## 5. Remember a customer fact across sessions
+
+Step 3 lets HydraDB infer facts from a whole conversation. When your agent already knows the fact, such as how the customer wants to be contacted, save it as written with `infer: false` and give it a stable `id`. Sending the same `id` again replaces the saved memory, because `upsert` defaults to `true`. A later session finds the fact by querying the customer's collection. It needs no chat history from the earlier session.
+
+```python support.py
+def save_fact(customer_id, fact_id, text):
+    """Save one fact as written. Saving again with the same fact_id replaces it."""
+    collection = customer_collection(customer_id)
+    result = client.context.ingest(
+        type="memory",
+        database=DATABASE,
+        collection=collection,
+        memories=json.dumps([{"id": fact_id, "text": text, "infer": False}]),
+    )
+    wait_indexed(DATABASE, collection, source_ids(result))
+
+
+def recall(customer_id, question):
+    result = client.query(
+        database=DATABASE,
+        collection=customer_collection(customer_id),
+        query=question,
+        type="memory",
+    )
+    return answer(question, result, "Answer from this customer's history only.")
+
+
+# Session 1: the customer says how they want to hear back.
+save_fact("4821", "contact_preference", "The customer wants updates by email, not phone.")
+
+# Session 2, days later: a new conversation with no chat history.
+print(recall("4821", "How does this customer want to be contacted?"))
+
+# Session 3: the customer changes their mind. The same id replaces the saved fact.
+save_fact("4821", "contact_preference", "The customer wants updates by phone, not email.")
+print(recall("4821", "How does this customer want to be contacted?"))
+```
+
+Which parts HydraDB handles and which are your code:
+
+| HydraDB | Your application |
+| --- | --- |
+| Stores the memory in the customer's collection and indexes it in the background | Decides which facts are worth saving, and picks a stable `id` for each |
+| Replaces the saved memory when the same `id` is sent again | Takes `customer_id` from the authenticated session |
+| Reports indexing progress through [`GET /context/status`](/api-reference/v2/endpoint/source-status) | Waits until a new or updated fact is indexed before relying on it (`wait_indexed` in `hydra.py`) |
+| Returns the memory from `POST /query`, with prompt-ready text in `data.llm_prompt` | Passes the result to the model (`answer` in `hydra.py`), and calls [`DELETE /context`](/api-reference/v2/endpoint/delete-source) when the customer asks to remove a fact |
+
 ## Run it
 
 ```bash
@@ -122,6 +169,8 @@ python support.py
 ```
 
 The billing answer should combine both sources: the refund was requested on September 30 and is waiting on the billing cycle, and annual plans are refunded pro rata.
+
+The first contact answer should say email. The second should say phone: the fact saved under `contact_preference` was replaced, so the email preference no longer comes back.
 
 ## Use real data
 
@@ -137,5 +186,6 @@ Ingest public help center articles into the shared collection. Put only public c
 ## Next steps
 
 - [Context](/essentials/v2/context#2-save-memories): `infer` and conversation input.
+- [Context](/essentials/v2/context#5-update-or-delete-context): replacing or deleting a memory by its `id`.
 - [Databases and Collections](/essentials/v2/databases-and-collections): scoping patterns for B2C and B2B.
 - [Query](/essentials/v2/query#7-use-the-results): combining knowledge and memories in a prompt.

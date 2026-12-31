@@ -126,13 +126,70 @@ print(ask("How much did I pay for the place in Whitstable?"))
 print(ask("What was the name on that oyster stall?"))
 ```
 
+## 5. Keep your own records in your database
+
+HydraDB holds the context your assistant recalls. Keep the records your application has to answer for in your own database: whether the user agreed to have a preference remembered, where it came from, and when it last changed. Save the preference there first, then send it to HydraDB under the same `id`. Use `infer: false` so the memory matches your record word for word, and put the source and timestamp in `additional_metadata`, which holds free-form fields for display or bookkeeping.
+
+```python assistant.py
+import sqlite3
+from datetime import datetime, timezone
+
+records = sqlite3.connect("assistant.db")
+records.execute(
+    "CREATE TABLE IF NOT EXISTS preferences (id TEXT PRIMARY KEY, user_id TEXT, "
+    "text TEXT, source TEXT, consented_at TEXT, updated_at TEXT)"
+)
+
+
+def save_preference(pref_id, text, source, consented_at):
+    """Record a preference the user agreed to keep, then save it to HydraDB under the same id."""
+    now = datetime.now(timezone.utc).isoformat()
+    records.execute(
+        "INSERT OR REPLACE INTO preferences VALUES (?, ?, ?, ?, ?, ?)",
+        (pref_id, USER, text, source, consented_at, now),
+    )
+    records.commit()
+    result = client.context.ingest(
+        type="memory",
+        database=DATABASE,
+        collection=USER,
+        memories=json.dumps([{
+            "id": pref_id,
+            "text": text,
+            "infer": False,
+            "additional_metadata": {"source": source, "updated_at": now},
+        }]),
+    )
+    wait_indexed(DATABASE, USER, source_ids(result))
+
+
+def forget_preference(pref_id):
+    """Delete the memory from HydraDB, then the row from your database."""
+    result = client.context.delete(type="memory", database=DATABASE, collection=USER, ids=[pref_id])
+    if not result.data.deleted_count:
+        raise RuntimeError(f"{pref_id} was not deleted")
+    records.execute("DELETE FROM preferences WHERE id = ?", (pref_id,))
+    records.commit()
+
+
+consented = "2026-06-01T09:00:00Z"
+save_preference("pref_reminders", "Maya wants reminders by text message.", "settings page", consented)
+# A week later she changes it. The same id replaces the saved memory.
+save_preference("pref_reminders", "Maya wants reminders by email.", "settings page", consented)
+print(ask("How should I send Maya reminders?"))
+```
+
+When the user changes a preference, call `save_preference` again with the same `id`. Your row is replaced, and because `upsert` defaults to `true`, so is the memory in HydraDB. Wait for the previous ingestion to finish before sending the next update for the same `id`; `wait_indexed` does this.
+
+When the user asks the assistant to forget a preference, `forget_preference` calls [Delete Context](/api-reference/v2/endpoint/delete-source) with `type: "memory"` and the user's collection, then removes your row. It checks `data.deleted_count`, because by default the call can return `200` even when nothing was deleted. Memories inferred from sessions in step 2 get their IDs from HydraDB. Keep the IDs that `source_ids(result)` returns, or find them with [List Context](/api-reference/v2/endpoint/list-context), so you can delete those too.
+
 ## Run it
 
 ```bash
 python assistant.py
 ```
 
-The first answer should suggest vegetarian options near King's Cross, not Shoreditch. The second should give 312 GBP from the booking email. The third should give "Wheelers" from the photo.
+The first answer should suggest vegetarian options near King's Cross, not Shoreditch. The second should give 312 GBP from the booking email. The third should give "Wheelers" from the photo. The fourth should say email, because the memory saved under `pref_reminders` was replaced.
 
 ## Use real data
 
@@ -147,4 +204,5 @@ Ingest each user's email and files into that user's collection. For photos and v
 ## Next steps
 
 - [Context](/essentials/v2/context#2-save-memories): `infer`, `custom_instructions`, and deleting a memory.
+- [Delete Context](/api-reference/v2/endpoint/delete-source): the response to check and the status codes.
 - [Build your own AI Chief of Staff](/cookbooks/v2/chief-of-staff): the same memory, applied to meetings and commitments.
