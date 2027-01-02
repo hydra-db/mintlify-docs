@@ -404,6 +404,74 @@ This fact has no `event_start`, because the source text does not say when it sta
 
 </Accordion>
 
+## 10. Query and update shared sources
+
+Keep shared documents in one collection and each user's memories in another. This example searches a help center and one customer's memories, then reads the original source behind each result. The [customer support agent cookbook](/cookbooks/v2/support-agent) builds a full support assistant this way.
+
+<Accordion title="Query shared sources and inspect where results came from: Python SDK">
+
+Set up your [SDK client](/api-reference/v2/sdks#client-setup) before running this example. Both collections must already exist.
+
+```python Python SDK
+import os
+from hydra_db import HydraDB
+
+client = HydraDB(token=os.environ["HYDRADB_API_KEY"])
+
+result = client.query(
+    database="acme_corp",
+    collections=["help_center", "user_john_123"],
+    query="How long do I have to request a refund?",
+    type="all",
+    mode="thinking",
+    max_results=8,
+)
+
+seen = set()
+for chunk in result.data.chunks or []:
+    key = (chunk.collection, chunk.id)
+    if key in seen:
+        continue
+    seen.add(key)
+    source = client.context.inspect(
+        id=chunk.id,
+        database="acme_corp",
+        collection=chunk.collection,
+        mode="content",
+    )
+    print(chunk.source_title, chunk.collection, chunk.source_last_updated_time)
+    print(source.data.content or source.data.content_base64)
+```
+
+</Accordion>
+
+### Update shared sources
+
+- **Sources your application ingests:** send the file or app source again to [Ingest Context](/api-reference/v2/endpoint/ingest-context), with the same `id`, database and collection. `upsert` defaults to `true`, and the new version replaces the saved one, so include everything you want to keep. Wait until the previous ingestion is `completed` or `errored` before sending another update for that `id`. The [Context guide](/essentials/v2/context#5-update-or-delete-context) describes updates and deletion.
+- **Sources synced by a connector:** HydraDB syncs each active resource every `sync_interval_seconds`, one hour by default, and fetches only what changed. Call [Sync Connector](/api-reference/v2/endpoint/sync-connector) to start a sync sooner. A `202` means the sync started. Check the connector with [Get Connector Status](/api-reference/v2/endpoint/get-connector-status).
+- **Metadata or access only:** use [Update Source Metadata](/api-reference/v2/endpoint/update-source-metadata). Those changes also apply to the indexed chunks, without re-ingesting the content.
+
+New content is indexed in the background. It becomes searchable at `graph_creation`, but a query sent immediately can miss it. Poll [Ingestion Status](/api-reference/v2/endpoint/source-status) until `completed`, or use a [webhook](/api-reference/v2/endpoint/webhooks-overview). If indexing ends in `errored`, check `error_code` and `error_message`. Typically, memories take seconds, documents under 50 pages take 1 to 5 minutes, and larger documents take 5 to 15 minutes. If your application caches query results, expire the cached entries when context or permissions change.
+
+One query can name up to 100 collections, and every one must exist. A query never reads another database. Every user whose query includes the shared collection can retrieve its unrestricted sources, so keep private user data in that user's collection or restrict documents with [access control](#6-query-on-behalf-of-a-user).
+
+### See where a result came from
+
+Each item in `data.chunks` has the source `id`, `collection`, `source_title`, `source_type`, `source_upload_time`, `source_last_updated_time`, `metadata` and `additional_metadata`. [Inspect Context](/api-reference/v2/endpoint/fetch-content) returns the stored original: text in `content`, or base64 in `content_base64` for binary files. Use mode `url` to get a download link instead. To read the relationships extracted from a source, call [Inspecting Context Relations](/api-reference/v2/endpoint/source-relations). If some documents are restricted, send the same user's `acl` on both the query and the inspect call.
+
+### Comparison with Graphlit
+
+Graphlit also stores shared content and records where it came from. This comparison uses the documentation of both products as checked on January 2, 2027.
+
+| | HydraDB | Graphlit |
+| --- | --- | --- |
+| Search several groups of sources | `collections` names up to 100 collections, optionally with weights. `type` selects knowledge, memories or both. | Content can belong to several collections. A content query can filter by collections, feeds, and other fields. See [Graphlit collections](https://docs.graphlit.dev/platform/key-concepts) and [query filters](https://docs.graphlit.dev/api-guides/use-cases/content/content-query-with-filters). |
+| Keep sources current | Re-ingest with the same `id`, or sync apps with [connectors](/api-reference/v2/endpoint/connectors-overview). | [Feeds](https://docs.graphlit.dev/platform/key-concepts) ingest once or repeatedly sync connected sources. [`updateContent()`](https://docs.graphlit.dev/api-guides/use-cases/content/content-update-metadata) changes a content item's name, custom metadata, collections or state. |
+| Availability after ingestion | Searchable at `graph_creation`; fully ready at `completed`. | Content is not searchable while `CREATED` and becomes searchable when [`ENABLED`](https://docs.graphlit.dev/api-guides/use-cases/content/content-lifecycle-states). It can also be disabled or archived to hide it from normal queries. |
+| Trace a result to its source | Chunks carry source fields; Inspect Context returns the original. | Content objects keep [source metadata and relationships](https://docs.graphlit.dev/platform/key-concepts). [`getContent()`](https://docs.graphlit.dev/api-guides/use-cases/content/content-get) returns full content details. |
+
+Graphlit's documentation also describes [automatic transcription of audio and of audio extracted from video](https://docs.graphlit.dev/getting-started/overview). In HydraDB, the personal assistant cookbook asks your application to caption photos and video before ingesting them, and [video file uploads](/api-reference/v2/endpoint/ingest-context#supported-file-formats) are available on request. This is a comparison of documented features. It does not measure retrieval quality or indexing speed, which you should test with your own data.
+
 ## Common mistakes
 
 | Symptom | Cause | Fix |
